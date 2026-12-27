@@ -46,7 +46,20 @@ object SceneClassifier {
         val mapped = when (ai.scene) {
             AiScene.PORTRAIT, AiScene.GROUP -> SceneType.PORTRAIT
             AiScene.LANDSCAPE, AiScene.ARCHITECTURE -> SceneType.LANDSCAPE
-            AiScene.FOOD, AiScene.PET, AiScene.FLOWER -> SceneType.GENERAL
+            // ★ 食物落 **INDOOR**，不能落 GENERAL。
+            //
+            // 为什么：`SceneType` 里没有 FOOD（也不该硬造一个 —— `ParamRecommender` 的
+            //   `when(scene)` 是穷尽式，加一个取值就是全链路都要跟着改），
+            //   而 `food_*` 那几条技法的 `trigger.scenes` 写的本来就是 `INDOOR`，
+            //   `PromptEngine.sceneCategories` 也只有 INDOOR 那一支收 `TechCategory.FOOD`。
+            //   落到 GENERAL 的表现是：AI 明明认出「这是一盘菜」，`PromptEngine` 的
+            //   GENERAL 池里却一条美食技法都没有 ⇒ 拍菜时美食技巧一条都出不来。
+            //   这跟 `docs/CHANGELOG.md` 里记的那条已知限制是同一件事。
+            AiScene.FOOD -> SceneType.INDOOR
+            // 宠物 / 花草在 `PromptEngine` 的两侧都没有对应池子（没有 PET / FLOWER 分类，
+            //   也没有哪条技法声明自己拍宠物或花草），落 INDOOR 只会把宠物照顶进
+            //   「室内暖光」的预设上。保持 GENERAL，别顺手一起改。
+            AiScene.PET, AiScene.FLOWER -> SceneType.GENERAL
             else -> null
         } ?: return rule
 

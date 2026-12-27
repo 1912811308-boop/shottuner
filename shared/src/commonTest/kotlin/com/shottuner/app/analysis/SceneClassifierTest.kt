@@ -160,4 +160,62 @@ class SceneClassifierTest {
             "置信度 ${result.confidence} 太低，界面会显示成不确定"
         )
     }
+
+    // ── 食物：必须落 INDOOR，不能落 GENERAL ────────────────────────────────────
+
+    /**
+     * ★ AI 认出「食物」→ 场景必须是 `INDOOR`。
+     *
+     * 为什么这条值得钉死：`SceneType` 里**没有** FOOD，`food_*` 那几条技法的
+     * `trigger.scenes` 写的是 `INDOOR`，`PromptEngine.sceneCategories` 也只有 INDOOR
+     * 那一支收 `TechCategory.FOOD`。落 GENERAL 的表现是「AI 明明看出是一盘菜，
+     * 兜底池里一条美食技法都挑不出来」—— 拍菜时美食建议全丢，而且不报任何错。
+     */
+    @Test
+    fun aiFoodMapsToIndoor() {
+        val result = SceneClassifier.classify(
+            neutralStats(),
+            ai(AiScene.FOOD, confidence = 0.90f)
+        )
+        assertEquals(
+            SceneType.INDOOR,
+            result.scene,
+            "AI 判成食物却落到 ${result.scene}（来源 ${result.source}）—— " +
+                "GENERAL 的池子里没有美食技法，拍菜时一条都出不来"
+        )
+    }
+
+    /**
+     * 食物这条只改 FOOD 一个分支：宠物 / 花草没有对应池子（技法库里没有 PET/FLOWER 分类，
+     * 也没有哪条技法声明自己拍宠物或花草），落 INDOOR 只会把它们顶到「室内暖光」上。
+     */
+    @Test
+    fun aiPetAndFlowerStayGeneral() {
+        val pet = SceneClassifier.classify(
+            neutralStats(),
+            ai(AiScene.PET, confidence = 0.88f)
+        )
+        assertEquals(SceneType.GENERAL, pet.scene, "宠物不该跟着食物一起改判成室内")
+        assertEquals("AI·标签", pet.source)
+
+        // FLOWER 在 AiVision 里是 0.80 那一档（低于 0.85 的「高置信」线），
+        // 所以这里还依赖 neutralStats 让规则侧拿不准（conf < 0.60）才轮得到 AI 改判。
+        val flower = SceneClassifier.classify(
+            neutralStats(),
+            ai(AiScene.FLOWER, confidence = 0.80f)
+        )
+        assertEquals(SceneType.GENERAL, flower.scene, "花草不该跟着食物一起改判成室内")
+        assertEquals("AI·标签", flower.source, "没走到 AI 改判这条路，测的就不是映射表")
+    }
+
+    /** 人脸仍是最高优先级：拍菜时画面里有大脸，照样是人像（别让食物修复盖掉这条）。 */
+    @Test
+    fun faceStillBeatsFoodLabel() {
+        val result = SceneClassifier.classify(
+            neutralStats(),
+            ai(AiScene.FOOD, confidence = 0.90f, faceCount = 1, faceArea = 0.05f)
+        )
+        assertEquals(SceneType.PORTRAIT, result.scene)
+        assertEquals("AI·人脸", result.source)
+    }
 }

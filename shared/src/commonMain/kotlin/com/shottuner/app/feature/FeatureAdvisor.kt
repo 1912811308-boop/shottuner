@@ -38,6 +38,7 @@ object FeatureAdvisor {
         needsTripod: Boolean = false
     ): List<FeatureSuggestion> {
         val out = ArrayList<FeatureSuggestion>(6)
+        val front = isFront(profile)
         val dark = (stats?.meanLuma ?: 0.45f) < 0.26f || scene == SceneType.NIGHT
         val highContrast = (stats?.let { it.p95 - it.p05 } ?: 0f) > 0.62f
         val clipping = (stats?.highlightClip ?: 0f) > 0.04f
@@ -124,30 +125,41 @@ object FeatureAdvisor {
         }
 
         // 6. 弱光下用长焦 → 用数据劝退
-        val main = profile.main
-        if (main != null && dark) {
-            val tele = profile.lenses
-                .filter { it.equivFocalMm > main.equivFocalMm * 1.5f }
-                .maxByOrNull { it.sensorArea }
-            if (tele != null && tele.sensorArea > 0f && tele.sensorArea < main.sensorArea * 0.5f) {
-                val ratio = (tele.sensorArea / main.sensorArea * 100).roundToInt()
-                val stops = kotlin.math.ln(main.sensorArea.toDouble() / tele.sensorArea) /
-                    kotlin.math.ln(2.0)
-                out.add(
-                    FeatureSuggestion(
-                        AdviceKind.AVOID,
-                        "弱光别切 ${tele.equivFocalMm}mm 长焦",
-                        "长焦的传感器面积只有主摄的 $ratio%，进光量差约 ${NumFmt.one(stops)} 档，" +
-                            "同样亮度下噪点明显更多。宁可拍完再用主摄裁切",
-                        BrandGuide.hint(profile.brand, CameraMode.ZOOM),
-                        85
+        //
+        // ★ 前置不吃这条：前置只有一颗镜头，压根没有长焦，
+        //   `profile.lenses` 里那颗「56mm」是后摄的 —— 用户正用前置取景时
+        //   劝他「别切 56mm 长焦」是在说另一台手机的事（与 `LensSignals` 里
+        //   「前置没有长焦」的口径一致）。
+        if (!front) {
+            val main = profile.main
+            if (main != null && dark) {
+                val tele = profile.lenses
+                    .filter { it.equivFocalMm > main.equivFocalMm * 1.5f }
+                    .maxByOrNull { it.sensorArea }
+                if (tele != null && tele.sensorArea > 0f && tele.sensorArea < main.sensorArea * 0.5f) {
+                    val ratio = (tele.sensorArea / main.sensorArea * 100).roundToInt()
+                    val stops = kotlin.math.ln(main.sensorArea.toDouble() / tele.sensorArea) /
+                        kotlin.math.ln(2.0)
+                    out.add(
+                        FeatureSuggestion(
+                            AdviceKind.AVOID,
+                            "弱光别切 ${tele.equivFocalMm}mm 长焦",
+                            "长焦的传感器面积只有主摄的 $ratio%，进光量差约 ${NumFmt.one(stops)} 档，" +
+                                "同样亮度下噪点明显更多。宁可拍完再用主摄裁切",
+                            BrandGuide.hint(profile.brand, CameraMode.ZOOM),
+                            85
+                        )
                     )
-                )
+                }
             }
         }
 
         // 7. 主摄等效焦距偏广 → 拍人的焦段建议
-        if (skin > 0.03f && profile.equivFocalMm in 18..28) {
+        //
+        // ★ 前置同样不吃这条：`profile.equivFocalMm` 是**后摄主摄**的等效焦距
+        //   （前置时它描述的仍是后摄，见 `DeviceProfile`），而前置的「2 倍」是纯数码裁切，
+        //   照这条去切只会把画质切塌 —— 这正是 `LensSignals` 里挡掉的 R05 那条错的同型。
+        if (!front && skin > 0.03f && profile.equivFocalMm in 18..28) {
             out.add(
                 FeatureSuggestion(
                     AdviceKind.KNOW,
@@ -235,16 +247,28 @@ object FeatureAdvisor {
     fun capabilitySheet(profile: DeviceProfile): List<FeatureSuggestion> {
         val out = ArrayList<FeatureSuggestion>(5)
         val v = profile.video
+        val front = isFront(profile)
+        val safeShutter = 1_000_000_000L / profile.handheldSafeShutterNs
+        // 前置时这一行描述的必须是「前置镜头」，不能还写「主摄」——
+        // 前置只有一颗、没有 2 倍光学，照着「主摄 23mm 广角」去理解会以为能切长焦。
         out.add(
             FeatureSuggestion(
                 AdviceKind.KNOW,
-                "主摄 ${profile.main?.label ?: "信息缺失"}",
-                "等效 ${profile.equivFocalMm}mm，安全快门约 1/${(1_000_000_000L / profile.handheldSafeShutterNs)} 秒。手机主摄多是 23–24mm 的广角，拍人别贴太近",
+                if (front) "前置镜头 ${profile.main?.label ?: "信息缺失"}"
+                else "主摄 ${profile.main?.label ?: "信息缺失"}",
+                if (front)
+                    "等效 ${profile.equivFocalMm}mm，安全快门约 1/$safeShutter 秒。" +
+                        "前置只有这一颗（没有长焦、也没有 2 倍光学）：凑近一点拍，别用手指放大"
+                else
+                    "等效 ${profile.equivFocalMm}mm，安全快门约 1/$safeShutter 秒。" +
+                        "手机主摄多是 23–24mm 的广角，拍人别贴太近",
                 BrandGuide.hint(profile.brand, CameraMode.ZOOM),
                 90
             )
         )
-        if (profile.lenses.size > 1) {
+        // 这条标题写的是「后置 N 颗镜头」，前置时 `lenses` 里是前置自己（通常只有一颗），
+        // 编号与句意都会错，所以前置时不发。
+        if (!front && profile.lenses.size > 1) {
             val list = profile.lenses.joinToString(" / ") { "${it.equivFocalMm}mm" }
             out.add(
                 FeatureSuggestion(
@@ -304,6 +328,23 @@ object FeatureAdvisor {
         )
         return out
     }
+
+    /**
+     * 这份设备档案描述的是不是**前置**镜头。
+     *
+     * 判据只有一条：`profile.main?.isBack == false`。`DeviceProfile` 里没有 `isFront`，
+     * 唯一逐镜头的事实就是 `LensInfo.isBack`；`main` 指向「正在用的那一颗」时，这个判断才成立。
+     *
+     * - **iOS**：`CameraSession.currentDeviceProfile()` 的 `main` 就是当前传感器，
+     *   前置时 `isBack == false` —— 这里判得出来。
+     * - **Android**：`HardwareProbe.probe` 只把 `isBack` 的镜头塞进 `lenses`，
+     *   且 `main` 只在 `isBack` 分支里赋值 ⇒ Android 的档案**永远描述后摄**，
+     *   这里恒为 `false`。前置由 app 侧 `CameraEngine.isFront` 单独跟踪，没有进
+     *   `DeviceProfile`。要让这条守卫在 Android 的前置下真正生效，需要 app 侧把
+     *   `isFront` 传进来（本次改动不动 `DeviceProfile` 的值：两端打分/判分都在用它）。
+     * - `main == null`（档案缺失 / 探测失败）→ 按后置处理，与改动前逐字节一致。
+     */
+    private fun isFront(profile: DeviceProfile): Boolean = profile.main?.isBack == false
 
     private fun pct(v: Float?): Int = ((v ?: 0f) * 100).roundToInt()
 
