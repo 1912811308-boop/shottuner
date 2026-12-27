@@ -533,7 +533,9 @@ Kotlin 的 `import com.shottuner.app.device.DeviceProfile` 解析到的是**类*
 | `FLOWER` | 花草 | `decide()`：flower 标签 | Vision 标识符族 `plant*` / `flower*` |
 | `UNKNOWN` | 未识别 | 兜底（置信度 0.30） | 兜底 |
 
-**现状映射（`analysis/SceneClassifier.kt:46-48`）保持不变**：`PORTRAIT/GROUP → SceneType.PORTRAIT`、`LANDSCAPE/ARCHITECTURE → LANDSCAPE`、`FOOD/PET/FLOWER → GENERAL`。**iOS 侧必须复用同一张映射表**（这也是 common 化的意义：映射只在 `SceneClassifier` 一处）。
+**映射表（`analysis/SceneClassifier.kt` 的 `classify(s, ai)`）**：`PORTRAIT/GROUP → SceneType.PORTRAIT`、`LANDSCAPE/ARCHITECTURE → LANDSCAPE`、**`FOOD → INDOOR`**、`PET/FLOWER → GENERAL`。**iOS 侧必须复用同一张映射表**（这也是 common 化的意义：映射只在 `SceneClassifier` 一处）。
+
+> `FOOD → INDOOR`（不是 `GENERAL`）：`SceneType` 里没有 FOOD，而 `food_*` 那几条技法的 `trigger.scenes` 写的是 `INDOOR`，`PromptEngine.sceneCategories` 也只有 `SceneType.INDOOR` 那一支收 `TechCategory.FOOD` —— 落 `GENERAL` 会让「AI 认出这是一盘菜」时一条美食技法都挑不出来。宠物 / 花草没有对应池子，仍走 `GENERAL`。因为 iOS 复用同一张表，iOS 兜底池（`TechniqueTipFallback` → `PromptEngine.fallbackPool`）自动一起受益。
 
 #### 10.2.2 两套映射表的关系：**语义对齐，不是字面对齐**
 

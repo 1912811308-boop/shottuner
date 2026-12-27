@@ -1671,14 +1671,19 @@ class MainActivity : AppCompatActivity() {
     private fun renderFeatures() {
         // 取局部快照：lastStats 是可变的，直接判空后使用会触发智能转换失败
         val snap = lastStats
+        // ★ 前置的**真值**只有引擎知道：`profile` 是设备级档案，`HardwareProbe` 只装了
+        //   后摄镜头（`main.isBack` 恒 true），common 那边判不出前置。不传这一句，
+        //   用前置自拍时功能页还会教用户「别切 56mm 长焦」「拍人切到 46mm」。
+        val front = engine?.isFront == true
         val list = if (snap == null) {
-            FeatureAdvisor.capabilitySheet(profile)
+            FeatureAdvisor.capabilitySheet(profile, isFront = front)
         } else {
             FeatureAdvisor.advise(
                 profile,
                 snap,
                 currentScene,
-                needsTripod = lastRecommendation?.needsTripod == true
+                needsTripod = lastRecommendation?.needsTripod == true,
+                isFront = front
             )
         }
         currentAdvice = list

@@ -279,6 +279,83 @@ class FeatureAdvisorTest {
         )
     }
 
+    // ── 显式 isFront 入参（Android 的唯一通路：档案永远描述后摄） ─────────────────
+
+    /**
+     * ★ Android 的档案判不出前置：`HardwareProbe` 只把 `isBack` 的镜头塞进 `lenses`，
+     * `main` 也只在 `isBack` 分支里赋值 ⇒ `main.isBack` 恒 true。
+     * 所以 Android 必须靠调用方传 `isFront = engine?.isFront == true`。
+     *
+     * 这条用**后摄形状**的档案 + `isFront = true` 来钉「参数与档案判据取『或』」：
+     * 若谁把 `front` 改回只看档案，这两条立刻红。
+     */
+    @Test
+    fun explicitFrontFlagSuppressesTeleAndFocalAdviceOnBackShapedProfile() {
+        // 档案是后摄形状（main.isBack = true），但调用方说"现在是前置"
+        val lowLight = FeatureAdvisor.advise(
+            backProfile(),
+            stats(meanLuma = 0.15f),
+            SceneType.NIGHT,
+            isFront = true
+        )
+        assertTrue(
+            lowLight.teleWarnings().isEmpty(),
+            "显式 isFront=true 时不该劝退长焦：${lowLight.teleWarnings()}"
+        )
+
+        val withSkin = FeatureAdvisor.advise(
+            backProfile(),
+            stats(meanLuma = 0.50f, skinRatio = 0.04f),
+            SceneType.GENERAL,
+            isFront = true
+        )
+        assertTrue(
+            withSkin.portraitFocalAdvice().isEmpty(),
+            "显式 isFront=true 时不该给「拍人切到 XXmm」：${withSkin.portraitFocalAdvice()}"
+        )
+        assertFalse(
+            withSkin.any { it.title.contains("mm") },
+            "显式 isFront=true 时不该出现任何焦段话术：${withSkin.map { it.title }}"
+        )
+    }
+
+    /** `capabilitySheet(profile, isFront = true)` 走前置口径，且不发「后置 N 颗镜头」。 */
+    @Test
+    fun capabilitySheetHonoursExplicitFrontFlag() {
+        // 后摄档案（2 颗镜头）+ 显式前置：文案必须是前置口径，镜头列表那条也不该出
+        val list = FeatureAdvisor.capabilitySheet(backProfile(), isFront = true)
+        val first = list.first()
+        assertTrue(
+            first.title.startsWith("前置镜头 "),
+            "显式 isFront=true 时首条应写「前置镜头 …」，实际：${first.title}"
+        )
+        assertFalse(
+            first.reason.contains("主摄"),
+            "显式 isFront=true 时正文不该留后摄口径：${first.reason}"
+        )
+        assertTrue(
+            list.none { it.title.startsWith("后置") },
+            "显式 isFront=true 时不该发「后置 N 颗镜头」，实际：${list.map { it.title }}"
+        )
+    }
+
+    /** 显式传 `isFront = false` 不该改变任何东西（默认值语义 = 不知道）。 */
+    @Test
+    fun explicitBackFlagKeepsBackAdvice() {
+        val list = FeatureAdvisor.advise(
+            backProfile(),
+            stats(meanLuma = 0.15f),
+            SceneType.NIGHT,
+            isFront = false
+        )
+        assertEquals(listOf("弱光别切 69mm 长焦"), list.teleWarnings())
+        assertTrue(
+            FeatureAdvisor.capabilitySheet(backProfile(), isFront = false)
+                .first().title.startsWith("主摄 "),
+            "isFront=false 时口径必须还是「主摄 …」"
+        )
+    }
+
     /** 档案缺失（`main == null`，探测失败 / 尚未探测）时按后摄处理，与改动前一致。 */
     @Test
     fun unknownProfileIsTreatedAsBackCamera() {

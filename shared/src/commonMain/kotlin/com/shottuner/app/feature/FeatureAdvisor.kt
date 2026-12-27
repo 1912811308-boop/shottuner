@@ -35,10 +35,18 @@ object FeatureAdvisor {
         stats: FrameStats?,
         scene: SceneType,
         /** 当前推荐是否需要三脚架；为 true 时补一条「别用手指戳快门」 */
-        needsTripod: Boolean = false
+        needsTripod: Boolean = false,
+        /**
+         * 当前这颗镜头是不是**前置**，由调用方按自己知道的真值传（Android 传
+         * `CameraEngine.isFront`）。**不知道就传 false**：档案判据 [isFront] 仍然生效，
+         * iOS 不传也照常判得出前置。详见 [isFront] 的 KDoc。
+         */
+        isFront: Boolean = false
     ): List<FeatureSuggestion> {
         val out = ArrayList<FeatureSuggestion>(6)
-        val front = isFront(profile)
+        // 参数与档案判据取「或」：Android 的档案永远描述后摄（判不出来，只能靠参数），
+        // iOS 的档案 `main` 就是当前传感器（不传参数也判得出）。两条路各补对方的盲区。
+        val front = isFront || isFront(profile)
         val dark = (stats?.meanLuma ?: 0.45f) < 0.26f || scene == SceneType.NIGHT
         val highContrast = (stats?.let { it.p95 - it.p05 } ?: 0f) > 0.62f
         val clipping = (stats?.highlightClip ?: 0f) > 0.04f
@@ -244,10 +252,15 @@ object FeatureAdvisor {
     }
 
     /** 没有画面时给一份「这台机器能玩什么」，用于首次打开 */
-    fun capabilitySheet(profile: DeviceProfile): List<FeatureSuggestion> {
+    fun capabilitySheet(
+        profile: DeviceProfile,
+        /** 当前这颗镜头是不是前置；口径与 [advise] 的同名参数一致，不知道就传 false */
+        isFront: Boolean = false
+    ): List<FeatureSuggestion> {
         val out = ArrayList<FeatureSuggestion>(5)
         val v = profile.video
-        val front = isFront(profile)
+        // 同 [advise]：参数（Android 传 engine.isFront）与档案判据（iOS 的 main.isBack）取「或」。
+        val front = isFront || isFront(profile)
         val safeShutter = 1_000_000_000L / profile.handheldSafeShutterNs
         // 前置时这一行描述的必须是「前置镜头」，不能还写「主摄」——
         // 前置只有一颗、没有 2 倍光学，照着「主摄 23mm 广角」去理解会以为能切长焦。
@@ -330,19 +343,21 @@ object FeatureAdvisor {
     }
 
     /**
-     * 这份设备档案描述的是不是**前置**镜头。
+     * 从**档案**判这份设备描述的是不是前置镜头（守据只有一条：`profile.main?.isBack == false`）。
      *
-     * 判据只有一条：`profile.main?.isBack == false`。`DeviceProfile` 里没有 `isFront`，
-     * 唯一逐镜头的事实就是 `LensInfo.isBack`；`main` 指向「正在用的那一颗」时，这个判断才成立。
-     *
-     * - **iOS**：`CameraSession.currentDeviceProfile()` 的 `main` 就是当前传感器，
-     *   前置时 `isBack == false` —— 这里判得出来。
+     * 为什么只看档案不够，所以外面还有一个显式 `isFront` 参数（[advise] / [capabilitySheet]）：
+     * - **iOS**：`CameraSession.currentDeviceProfile()` 的 `main` 就是当前传感器
+     *   （`isBack: camera.position == .back`），前置时 `isBack == false` —— 不传参也判得出来。
      * - **Android**：`HardwareProbe.probe` 只把 `isBack` 的镜头塞进 `lenses`，
      *   且 `main` 只在 `isBack` 分支里赋值 ⇒ Android 的档案**永远描述后摄**，
-     *   这里恒为 `false`。前置由 app 侧 `CameraEngine.isFront` 单独跟踪，没有进
-     *   `DeviceProfile`。要让这条守卫在 Android 的前置下真正生效，需要 app 侧把
-     *   `isFront` 传进来（本次改动不动 `DeviceProfile` 的值：两端打分/判分都在用它）。
-     * - `main == null`（档案缺失 / 探测失败）→ 按后置处理，与改动前逐字节一致。
+     *   这个判据恒为 `false`。前置的真值在 `CameraEngine.isFront`，**不在**
+     *   `DeviceProfile` 里（不动它是刻意的：两端打分/判分都读这份档案）。
+     *   ⇒ 由调用方把 `engine?.isFront == true` 当 `isFront` 参数传进来。
+     *
+     * 两个来源在调用点取「或」（`val front = isFront || isFront(profile)`）：
+     * 参数补 Android 的盲区，档案判据兜 iOS 与任何没传参的调用点。
+     * 只认「已知是前置」：`isFront = false` 且档案判不出前置时按后摄处理
+     *（`main == null` 的档案缺失/探测失败也走后摄，与改动前逐字节一致）。
      */
     private fun isFront(profile: DeviceProfile): Boolean = profile.main?.isBack == false
 
