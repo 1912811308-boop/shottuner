@@ -449,9 +449,28 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:minHeight="48dp"
+                    android:layout_marginEnd="6dp"
                     android:layout_weight="1"
                     android:gravity="center"
                     android:text="成长"
+                    android:textColor="@color/st_text_dim"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <!--
+                  第 6 个页签「工具」（v1.4.0 拍摄工具箱）。
+                  为什么独立成页而不是塞进功能页：功能页是「该不该换模式」的即时建议 +
+                  一排开关；计算器是**用户主动来算**的一次性工具（ND/延时/星空/景深），
+                  两者节奏相反。六格平分后每格约 50dp，两个汉字 13sp 仍放得下。
+                -->
+                <TextView
+                    android:id="@+id/tabTools"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="工具"
                     android:textColor="@color/st_text_dim"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -1336,6 +1355,41 @@
                     android:textSize="10sp" />
 
                 <!--
+                  参考线样式（v1.4.0）。三分是默认；黄金分割 / 对角线 / 中心十字是
+                  构图课里最常提的另外三种参考——只换画法，开关仍由照片页「网格」按钮管。
+                -->
+                <TextView
+                    android:id="@+id/tvGuideStyleTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="参考线样式"
+                    android:textColor="@color/st_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/llGuideStyles"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
+
+                <TextView
+                    android:id="@+id/tvGuideStyleHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="三分 / 黄金分割 / 对角线 / 中心十字；照片页的「网格」按钮可整组开关"
+                    android:textColor="@color/st_text_faint"
+                    android:textSize="10sp" />
+
+                <!--
                   悬浮窗方向（v3.1.2 手动兜底）。
 
                   为什么一定要有这一档：真机上的旋转行为因 ROM 而异 —— 有的厂商把系统相机做成
@@ -1737,6 +1791,308 @@
                     android:layout_height="140dp"
                     android:layout_marginTop="6dp"
                     android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- ========== 工具页（v1.4.0 拍摄工具箱） ==========
+
+              四个纯离线计算器（`tools/PhotoCalc.kt`）：
+              ① ND 减光镜换算（基准快门 × 2^档数 → 拨盘实档 + 三脚架提醒）
+              ② 延时摄影计算（间隔 + 成片时长 + 帧率 → 张数 / 总耗时）
+              ③ 星空 500 法则 + 星轨转角（跟着本机主摄等效焦距走）
+              ④ 景深 / 超焦距（用探测到的物理焦距 / 光圈 / 传感器尺寸算）
+              ★ 没有任何一个数字是写死的：设备相关参数全部来自 HardwareProbe 真值，
+                探测不到时卡片直接说明「本机没探测到镜头参数」，不编数。
+            -->
+            <LinearLayout
+                android:id="@+id/pageTools"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="拍摄工具箱"
+                    android:textColor="@color/st_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="ND 减光镜 · 延时计划 · 星空法则 · 景深超焦距 —— 全部本机计算"
+                    android:textColor="@color/st_text_dim"
+                    android:textSize="11sp" />
+
+                <!-- ① ND 减光镜换算 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="12dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="ND 减光镜换算"
+                        android:textColor="@color/st_accent"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="基准快门（当前场景该用多快）"
+                        android:textColor="@color/st_text_dim"
+                        android:textSize="11sp" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/llNdBase"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="减光镜档位"
+                        android:textColor="@color/st_text_dim"
+                        android:textSize="11sp" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/llNdFilters"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+
+                    <TextView
+                        android:id="@+id/tvNdResult"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:lineSpacingExtra="2dp"
+                        android:text=""
+                        android:textColor="@color/st_text"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <!-- ② 延时摄影计算 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="12dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="延时摄影计划"
+                        android:textColor="@color/st_accent"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="拍摄间隔"
+                        android:textColor="@color/st_text_dim"
+                        android:textSize="11sp" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/llTlIntervals"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="成片时长（想剪多长）"
+                        android:textColor="@color/st_text_dim"
+                        android:textSize="11sp" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/llTlDurations"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="成片帧率"
+                        android:textColor="@color/st_text_dim"
+                        android:textSize="11sp" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/llTlFps"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+
+                    <TextView
+                        android:id="@+id/tvTlResult"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:lineSpacingExtra="2dp"
+                        android:text=""
+                        android:textColor="@color/st_text"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <!-- ③ 星空 500 法则 + 星轨 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="12dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="星空快门 · 星轨时长"
+                        android:textColor="@color/st_accent"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="星轨累计拍摄时长（连续怎么拍：单张快门 ≤ 500 法则，间隔 = 快门）"
+                        android:textColor="@color/st_text_dim"
+                        android:textSize="11sp" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/llStarDurations"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+
+                    <TextView
+                        android:id="@+id/tvStarResult"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:lineSpacingExtra="2dp"
+                        android:text=""
+                        android:textColor="@color/st_text"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <!-- ④ 景深 / 超焦距 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="12dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="景深 / 超焦距"
+                        android:textColor="@color/st_accent"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="对焦距离（本机主摄的真实光学参数）"
+                        android:textColor="@color/st_text_dim"
+                        android:textSize="11sp" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/llDofDistances"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+
+                    <TextView
+                        android:id="@+id/tvDofResult"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:lineSpacingExtra="2dp"
+                        android:text=""
+                        android:textColor="@color/st_text"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="以上都是几何光学估算，不联网、不读相册；算法虚化（人像模式）与多帧合成不在计算范围。"
+                    android:textColor="@color/st_text_faint"
+                    android:textSize="10sp" />
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton

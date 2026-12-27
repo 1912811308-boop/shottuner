@@ -50,7 +50,17 @@ class FrameStats(
      * 注意：这里存的是**方差**，不是归一化后的 0..1 清晰度 —— 归一化必须知道全画面平均亮度，
      * 而不同曝光下的同一个方差含义完全不同，所以归一化放在评分阶段做。
      */
-    val focusVar: Float = 0f
+    val focusVar: Float = 0f,
+    /**
+     * RGB 三通道直方图（各 256 桶，按**色度采样点数**归一化到 0..1；与 meanR/G/B 同一批样本）。
+     *
+     * 空数组（默认）= 没有彩色统计（如录屏浮窗的 `ScreenStats` 或旧数据）——
+     * 直方图 View 会退回只画亮度，不假装三通道为 0。
+     * v1.4.0 起 FrameStatsCore 在色度循环里顺手累计，几乎不增加采样成本。
+     */
+    val rHistogram: FloatArray = FloatArray(0),
+    val gHistogram: FloatArray = FloatArray(0),
+    val bHistogram: FloatArray = FloatArray(0)
 ) {
     /** 动态范围（P95 - P05），成像层次的核心指标 */
     val dynamicRange: Float get() = (p95 - p05).coerceIn(0f, 1f)

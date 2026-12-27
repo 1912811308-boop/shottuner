@@ -246,6 +246,13 @@ class GuideOverlayView @JvmOverloads constructor(
             invalidate()
         }
 
+    /** 参考线样式（v1.4.0）：三分 / 黄金分割 / 对角线 / 中心十字 */
+    var guideStyle: GuideStyle = GuideStyle.THIRDS
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     var showGuides: Boolean = true
         set(value) {
             field = value
@@ -354,7 +361,7 @@ class GuideOverlayView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w < 10f || h < 10f) return
 
-        if (showGrid) drawThirds(canvas, w, h)
+        if (showGrid) drawReference(canvas, w, h)
         drawZebra(canvas, w, h)
         if (!showGuides) return
 
@@ -410,37 +417,80 @@ class GuideOverlayView @JvmOverloads constructor(
         if (taskKind == TASK_COMPOSITION) drawMissionRing(canvas, w, h)
     }
 
-    private fun drawThirds(canvas: Canvas, w: Float, h: Float) {
-        // 先画一遍黑底再加白面：亮背景靠黑底显形，暗背景靠白面显形（见 gridShadowPaint）
-        for (i in 1..2) {
-            val x = w * i / 3f
-            val y = h * i / 3f
+    /** 按当前样式画参考线（点「网格」整组开关由 [showGrid] 控制） */
+    private fun drawReference(canvas: Canvas, w: Float, h: Float) {
+        when (guideStyle) {
+            GuideStyle.THIRDS -> drawReferenceGrid(canvas, w, h, floatArrayOf(1f / 3f, 2f / 3f))
+            GuideStyle.GOLDEN -> drawReferenceGrid(canvas, w, h, floatArrayOf(GOLDEN_LO, GOLDEN_HI))
+            GuideStyle.DIAGONAL -> drawDiagonals(canvas, w, h)
+            GuideStyle.CENTER -> drawCenterCross(canvas, w, h)
+        }
+    }
+
+    /**
+     * 两组垂直/水平参考线 + 交点标记（三分与黄金分割共用）。
+     *
+     * 交点同样"黑底 + 白面"双描边，否则四条线都看得见、只有交点消失。
+     * 任务目标交点（[taskKind] == TASK_COMPOSITION）在两组交点上都会高亮。
+     */
+    private fun drawReferenceGrid(canvas: Canvas, w: Float, h: Float, fractions: FloatArray) {
+        for (f in fractions) {
+            val x = w * f
             canvas.drawLine(x, 0f, x, h, gridShadowPaint)
+        }
+        for (f in fractions) {
+            val y = h * f
             canvas.drawLine(0f, y, w, y, gridShadowPaint)
         }
-        for (i in 1..2) {
-            val x = w * i / 3f
-            val y = h * i / 3f
+        for (f in fractions) {
+            val x = w * f
             canvas.drawLine(x, 0f, x, h, gridPaint)
+        }
+        for (f in fractions) {
+            val y = h * f
             canvas.drawLine(0f, y, w, y, gridPaint)
         }
         val r = dp(7f)
         val rTarget = dp(10f)
         val highlightTarget = taskKind == TASK_COMPOSITION
-        for (i in 1..2) {
-            for (j in 1..2) {
-                // 交点同样双描边，否则四条线都看得见、只有交点"消失"
-                val cx = w * j / 3f
-                val cy = h * i / 3f
-                val isTarget = highlightTarget && isTargetIntersection(j / 3f, i / 3f)
+        for (ny in fractions) {
+            for (nx in fractions) {
+                val cx = w * nx
+                val cy = h * ny
+                val isTarget = highlightTarget && isTargetIntersection(nx, ny)
                 val rr = if (isTarget) rTarget else r
                 canvas.drawCircle(cx, cy, rr, gridShadowPaint)
                 canvas.drawCircle(cx, cy, rr, crossPaint)
                 // 目标交点再加一圈外环（10dp + 3dp）：只靠"粗一点"在取景画面上不够找，
                 // 这是"是这一个、不是那三个"的快速识别信号。
-                if (isTarget) canvas.drawCircle(cx, cy, rTarget + dp(3f), crossPaint)
+                if (isTarget) canvas.drawCircle(cx, cy, rr + dp(3f), crossPaint)
             }
         }
+    }
+
+    /** 对角线：四角交叉的两条斜线，用来对齐引导线 / 斜向构图 */
+    private fun drawDiagonals(canvas: Canvas, w: Float, h: Float) {
+        canvas.drawLine(0f, 0f, w, h, gridShadowPaint)
+        canvas.drawLine(w, 0f, 0f, h, gridShadowPaint)
+        canvas.drawLine(0f, 0f, w, h, gridPaint)
+        canvas.drawLine(w, 0f, 0f, h, gridPaint)
+        // 中心交点画一个小圈，方便"主体压在交叉点"
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        canvas.drawCircle(cx, cy, dp(8f), gridShadowPaint)
+        canvas.drawCircle(cx, cy, dp(8f), crossPaint)
+    }
+
+    /** 中心十字：画面正中一横一竖，用于居中对称构图 */
+    private fun drawCenterCross(canvas: Canvas, w: Float, h: Float) {
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        canvas.drawLine(cx, 0f, cx, h, gridShadowPaint)
+        canvas.drawLine(0f, cy, w, cy, gridShadowPaint)
+        canvas.drawLine(cx, 0f, cx, h, gridPaint)
+        canvas.drawLine(0f, cy, w, cy, gridPaint)
+        canvas.drawCircle(cx, cy, dp(10f), gridShadowPaint)
+        canvas.drawCircle(cx, cy, dp(6f), crossPaint)
     }
 
     /** 该交点是不是当前任务的落点。留 0.02 容差，避免浮点那一位的误差导致不高亮。 */
@@ -703,6 +753,10 @@ class GuideOverlayView @JvmOverloads constructor(
 
         /** 水平尺的满量程（±10°）：超过 ±10° 的倾斜标记贴在端点不再往外跑 */
         const val MAX_ROLL_DEG = 10f
+
+        /** 黄金分割线位置（0.382 / 0.618）：(√5 − 1) / 2 ≈ 0.618 */
+        const val GOLDEN_LO = 0.382f
+        const val GOLDEN_HI = 0.618f
 
         /** 未到位时环的颜色（与现有 `targetPaint` 同色的白 59%） */
         private val IDLE_RING_COLOR = Color.argb(150, 255, 255, 255)

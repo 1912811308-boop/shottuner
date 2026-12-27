@@ -66,6 +66,11 @@
     <color name="st_hist_mid">#227FE3C0</color>
     <color name="st_hist_bottom">#007FE3C0</color>
 
+    <!-- RGB 三通道曲线（v1.4.0）：本体色保留明度辨识，alpha 略高保证压在渐变底上可读 -->
+    <color name="st_hist_r">#F2FF8A8A</color>
+    <color name="st_hist_g">#F28BE6A0</color>
+    <color name="st_hist_b">#F28FB8FF</color>
+
     <!--
       提示优先级配色。三个值必须原样映射：
         PromptPriority.URGENT  -> st_priority_urgent  (#FF8A65 橙，硬伤)

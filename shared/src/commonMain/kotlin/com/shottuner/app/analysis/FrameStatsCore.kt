@@ -199,6 +199,12 @@ object FrameStatsCore {
         var skin = 0
         var chromaCount = 0
 
+        // RGB 三通道直方图（v1.4.0）：就在已经算好的色度采样点上顺手累计。
+        // 分母用 chromaCount（色度采样点数，≈ 1/4 亮度采样数），不是亮度 count。
+        val rHist = IntArray(256)
+        val gHist = IntArray(256)
+        val bHist = IntArray(256)
+
         // 分块肤色占比，供构图分析定位人像主体
         val skinHits = IntArray(cols * rows)
         val skinTotal = IntArray(cols * rows)
@@ -230,6 +236,9 @@ object FrameStatsCore {
                         val g = gf.coerceIn(0f, 255f)
                         val b = bf.coerceIn(0f, 255f)
                         sumR += r; sumG += g; sumB += b
+                        rHist[(r + 0.5f).toInt().coerceIn(0, 255)]++
+                        gHist[(g + 0.5f).toInt().coerceIn(0, 255)]++
+                        bHist[(b + 0.5f).toInt().coerceIn(0, 255)]++
                         val mx = max(r, max(g, b))
                         val mn = min(r, min(g, b))
                         if (mx > 8f) sumSat += (mx - mn) / mx
@@ -295,6 +304,10 @@ object FrameStatsCore {
         val normalizedHist = FloatArray(256)
         for (i in 0 until 256) normalizedHist[i] = hist[i].toFloat() / count
 
+        val rHistogram = FloatArray(256) { rHist[it].toFloat() / cc }
+        val gHistogram = FloatArray(256) { gHist[it].toFloat() / cc }
+        val bHistogram = FloatArray(256) { bHist[it].toFloat() / cc }
+
         val skinGrid = FloatArray(cols * rows)
         for (i in skinGrid.indices) {
             val t = skinTotal[i]
@@ -325,7 +338,10 @@ object FrameStatsCore {
                 skinGrid = upright.skin,
                 gridCols = upright.cols,
                 gridRows = upright.rows,
-                focusVar = focusVar
+                focusVar = focusVar,
+                rHistogram = rHistogram,
+                gHistogram = gHistogram,
+                bHistogram = bHistogram
             ),
             rgbGrid = rgbBuf,
             sensorCols = cols,

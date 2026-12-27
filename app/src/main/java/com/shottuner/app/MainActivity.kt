@@ -119,6 +119,8 @@ import com.shottuner.app.share.Watermark
 import com.shottuner.app.sensors.LevelSensor
 import com.shottuner.app.text.NumFmt
 import com.shottuner.app.text.PlainTalk
+import com.shottuner.app.tools.PhotoCalc
+import com.shottuner.app.ui.GuideStyle
 import com.shottuner.app.ui.GuideOverlayView
 import com.shottuner.app.video.VideoIntent
 import com.shottuner.app.video.VideoPlan
@@ -279,6 +281,18 @@ class MainActivity : AppCompatActivity() {
 
     /** 题材方案库：最近一次点开的题材 id（只用于胶囊选中态，不落盘） */
     private var selectedRecipeId: String? = null
+
+    // ---- 工具页选中态（v1.4.0，只在内存里，不落盘） ----
+    private var ndBaseNs: Long = 8_000_000L                       // 1/125 秒
+    private var ndFilter: PhotoCalc.NdFilter = PhotoCalc.NdFilter.ND64
+    private var tlIntervalSec: Float = 3f
+    private var tlClipSec: Float = 30f
+    private var tlFps: Int = 30
+    private var starHours: Float = 1f
+    private var dofFocusM: Float = 1f
+
+    /** 参考线样式（v1.4.0，持久化在 uiPrefs） */
+    private var guideStyle: GuideStyle = GuideStyle.THIRDS
 
     /**
      * 成长页取数的「轮次令牌」。
@@ -446,6 +460,7 @@ class MainActivity : AppCompatActivity() {
         setupVolumeShutterSwitch()
         setupWatermarkSwitch()
         setupZebraSwitch()
+        setupGuideStyle()
         setupOverlayOrientationSelector()
         setupReviewCard()
         setupMissionUi()
@@ -528,6 +543,7 @@ class MainActivity : AppCompatActivity() {
         binding.tabFeature.setOnClickListener { selectTab(TAB_FEATURE) }
         binding.tabSkill.setOnClickListener { selectTab(TAB_SKILL) }
         binding.tabGrowth.setOnClickListener { selectTab(TAB_GROWTH) }
+        binding.tabTools.setOnClickListener { selectTab(TAB_TOOLS) }
 
         // 用户实际用原生相机拍，这个界面要一直亮着方便边看边拨
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -535,6 +551,7 @@ class MainActivity : AppCompatActivity() {
         buildIntentChips()
         buildSkillChips()
         buildRecipeChips()
+        renderTools()
         selectTab(TAB_PHOTO)
         renderDeviceInfo()
         renderFeatures()
@@ -1150,6 +1167,55 @@ class MainActivity : AppCompatActivity() {
     private fun zebraEnabled(): Boolean = uiPrefs.getBoolean(KEY_ZEBRA, false)
 
     /**
+     * 功能页的「参考线样式」胶囊（v1.4.0）。默认三分；切换后立即落到 guideOverlay 并落盘。
+     * 只换画法，整组开关仍是照片页的「网格」按钮（guidesOn）。
+     */
+    private fun setupGuideStyle() {
+        guideStyle = GuideStyle.parse(uiPrefs.getString(KEY_GUIDE_STYLE, null))
+        binding.guideOverlay.guideStyle = guideStyle
+        buildGuideStyleChips()
+    }
+
+    private fun buildGuideStyleChips() {
+        binding.llGuideStyles.removeAllViews()
+        for (style in GuideStyle.values()) {
+            val tv = TextView(this).apply {
+                text = style.label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                gravity = Gravity.CENTER
+                setOnClickListener {
+                    guideStyle = style
+                    binding.guideOverlay.guideStyle = style
+                    uiPrefs.edit().putString(KEY_GUIDE_STYLE, style.name).apply()
+                    updateGuideStyleChipStyle()
+                }
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.rightMargin = dp(6)
+            binding.llGuideStyles.addView(tv, lp)
+        }
+        updateGuideStyleChipStyle()
+    }
+
+    private fun updateGuideStyleChipStyle() {
+        val styles = GuideStyle.values()
+        for (i in 0 until binding.llGuideStyles.childCount) {
+            val tv = binding.llGuideStyles.getChildAt(i) as TextView
+            if (styles.getOrNull(i) == guideStyle) {
+                tv.setBackgroundResource(R.drawable.bg_chip)
+                tv.setTextColor(ContextCompat.getColor(this, R.color.st_accent))
+            } else {
+                tv.background = null
+                tv.setTextColor(ContextCompat.getColor(this, R.color.st_text_dim))
+            }
+        }
+    }
+
+    /**
      * 悬浮窗自己的设置（拖动位置 + 朝向档位）。
      *
      * ★ 刻意**不用** [uiPrefs]：这份设置的另一个读者是 `CoachOverlay`，
@@ -1553,6 +1619,7 @@ class MainActivity : AppCompatActivity() {
         binding.pageFeature.visibility = if (idx == TAB_FEATURE) LinearLayout.VISIBLE else LinearLayout.GONE
         binding.pageSkill.visibility = if (idx == TAB_SKILL) LinearLayout.VISIBLE else LinearLayout.GONE
         binding.pageGrowth.visibility = if (idx == TAB_GROWTH) LinearLayout.VISIBLE else LinearLayout.GONE
+        binding.pageTools.visibility = if (idx == TAB_TOOLS) LinearLayout.VISIBLE else LinearLayout.GONE
 
         // 屏幕快门与音量键快门必须同口径（v1.7.1 P1-c）：两者都只在照片页可用。
         // 以前屏幕快门没有 tab 守卫，录像/功能/技法页点它也能拍，而音量键却被
@@ -1567,7 +1634,8 @@ class MainActivity : AppCompatActivity() {
             binding.tabVideo,
             binding.tabFeature,
             binding.tabSkill,
-            binding.tabGrowth
+            binding.tabGrowth,
+            binding.tabTools
         )
         for (i in tabs.indices) {
             val tv = tabs[i]
@@ -1583,6 +1651,7 @@ class MainActivity : AppCompatActivity() {
         if (idx == TAB_FEATURE) renderFeatures()
         if (idx == TAB_SKILL) renderSkills()
         if (idx == TAB_GROWTH) renderGrowth()
+        if (idx == TAB_TOOLS) renderTools()
         // 切页后重新套用档位：上面的 page* 显隐与本函数管的那些 view 互不重叠，
         // 但 renderFeatures/renderSkills 会重建列表，重新套一次能保证档位状态收敛。
         applyUiPreset()
@@ -1876,6 +1945,160 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ---------------- 工具页（v1.4.0 拍摄工具箱） ----------------
+
+    /**
+     * 工具页渲染：四组 chip 行 + 四段结果文本，全部由 `PhotoCalc`（commonMain）产出。
+     *
+     * 没有状态加速技巧 —— 每次点选重建这一小屏（约 40 个 TextView），
+     * 计算本身是纳秒级，不值得为它维护一套局部刷新状态机。
+     * 星轨与景深卡用 `profile` 的真值（主摄等效焦距 / 物理焦距 / 光圈 / 传感器尺寸）。
+     */
+    private fun renderTools() {
+        // ① ND 减光镜
+        val baseLabels = PhotoCalc.BASE_SHUTTERS_NS.map { PhotoCalc.formatShutter(it) }
+        bindToolChipRow(binding.llNdBase, baseLabels, PhotoCalc.BASE_SHUTTERS_NS.indexOf(ndBaseNs)) { i ->
+            ndBaseNs = PhotoCalc.BASE_SHUTTERS_NS[i]
+            renderTools()
+        }
+        val filterLabels = PhotoCalc.NdFilter.values().map { it.label }
+        bindToolChipRow(binding.llNdFilters, filterLabels, ndFilter.ordinal) { i ->
+            ndFilter = PhotoCalc.NdFilter.values()[i]
+            renderTools()
+        }
+        binding.tvNdResult.text = PhotoCalc.ndSummary(ndBaseNs, ndFilter)
+
+        // ② 延时摄影
+        val intervals = listOf(1f, 2f, 3f, 5f, 10f, 15f, 30f)
+        bindToolChipRow(
+            binding.llTlIntervals,
+            intervals.map { "${it.toInt()} 秒" },
+            intervals.indexOf(tlIntervalSec)
+        ) { i ->
+            tlIntervalSec = intervals[i]
+            renderTools()
+        }
+        val clips = listOf(10f, 15f, 30f, 60f)
+        bindToolChipRow(
+            binding.llTlDurations,
+            clips.map { if (it >= 60f) "${(it / 60f).toInt()} 分钟" else "${it.toInt()} 秒" },
+            clips.indexOf(tlClipSec)
+        ) { i ->
+            tlClipSec = clips[i]
+            renderTools()
+        }
+        val fpsList = listOf(24, 30, 60)
+        bindToolChipRow(binding.llTlFps, fpsList.map { "${it}fps" }, fpsList.indexOf(tlFps)) { i ->
+            tlFps = fpsList[i]
+            renderTools()
+        }
+        binding.tvTlResult.text =
+            PhotoCalc.timelapseSummary(PhotoCalc.timelapsePlan(tlIntervalSec, tlClipSec, tlFps))
+
+        // ③ 星空 / 星轨
+        val starHoursList = listOf(0.25f, 0.5f, 1f, 2f, 4f)
+        val starLabels = listOf("15 分钟", "30 分钟", "1 小时", "2 小时", "4 小时")
+        bindToolChipRow(
+            binding.llStarDurations, starLabels, starHoursList.indexOf(starHours)
+        ) { i ->
+            starHours = starHoursList[i]
+            renderTools()
+        }
+        binding.tvStarResult.text = buildStarResult()
+
+        // ④ 景深 / 超焦距
+        val dofDistances = listOf(0.3f, 0.5f, 1f, 2f, 5f, 10f)
+        bindToolChipRow(
+            binding.llDofDistances,
+            dofDistances.map { "${PhotoCalc.trimNum(it.toDouble())}m" },
+            dofDistances.indexOf(dofFocusM)
+        ) { i ->
+            dofFocusM = dofDistances[i]
+            renderTools()
+        }
+        binding.tvDofResult.text = buildDofResult()
+    }
+
+    /** 一行可选胶囊：选中项走 bg_chip + 主色，其余为无底暗字；点选回调下标 */
+    private fun bindToolChipRow(
+        container: LinearLayout,
+        labels: List<String>,
+        selectedIndex: Int,
+        onPick: (Int) -> Unit
+    ) {
+        container.removeAllViews()
+        for ((i, label) in labels.withIndex()) {
+            val selected = i == selectedIndex
+            val tv = TextView(this).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                gravity = Gravity.CENTER
+                if (selected) {
+                    setBackgroundResource(R.drawable.bg_chip)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.st_accent))
+                } else {
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.st_text_dim))
+                }
+                setOnClickListener { onPick(i) }
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.rightMargin = dp(6)
+            container.addView(tv, lp)
+        }
+    }
+
+    /** 星空卡：500 / 300 法则（跟本机主摄等效焦距）+ 星轨转角 */
+    private fun buildStarResult(): String {
+        val eq = profile.equivFocalMm
+        val sb = StringBuilder()
+        val max500 = PhotoCalc.starMaxShutterSec(eq.toFloat(), 500)
+        val max300 = PhotoCalc.starMaxShutterSec(eq.toFloat(), 300)
+        if (max500 == null || max300 == null) {
+            sb.append("没探测到主摄等效焦距，先算不了星空快门。")
+        } else {
+            sb.append("本机主摄等效 ${eq}mm：\n")
+            sb.append("500 法则最长约 ${PhotoCalc.trimNum(max500.toDouble())} 秒（星点基本圆）；")
+            sb.append("想更圆用 300 法则约 ${PhotoCalc.trimNum(max300.toDouble())} 秒。\n")
+            sb.append("对焦切 MF 拉到无穷远；ISO 1600–3200，色温 3600–4200K。")
+        }
+        val trail = PhotoCalc.starTrailDegrees(starHours)
+        if (trail != null) {
+            sb.append("\n\n星轨累计 ${PhotoCalc.trimNum(starHours.toDouble())} 小时 → 天区转过约 ")
+            sb.append("${PhotoCalc.trimNum(trail.toDouble())}°（地球自转 15°/小时）。\n")
+            sb.append("真拍：单张不超过上面快门上限、间隔 = 快门，连续拍到够时长；")
+            sb.append("朝正东/正西拖线最长，对准北极星附近会转成同心圆弧。")
+        }
+        return sb.toString()
+    }
+
+    /** 景深卡：只用本机主摄探测到的物理焦距 / 光圈 / 传感器尺寸；缺数据就明说，不估 */
+    private fun buildDofResult(): String {
+        val lens = profile.main
+        if (lens == null || lens.focalMm <= 0f || lens.aperture <= 0f ||
+            lens.sensorWidthMm <= 0f || lens.sensorHeightMm <= 0f
+        ) {
+            return "本机没探测到主摄的物理焦距 / 光圈 / 传感器尺寸，算不了景深（不猜参数）。"
+        }
+        val r = PhotoCalc.depthOfField(
+            lens.focalMm, lens.aperture, lens.sensorWidthMm, lens.sensorHeightMm, dofFocusM
+        ) ?: return "这个对焦距离算不出有效景深，换个距离试试。"
+        val sb = StringBuilder()
+        sb.append("主摄 等效 ${lens.equivFocalMm}mm · 物理 ${PhotoCalc.trimNum(lens.focalMm.toDouble())}mm")
+        sb.append(" · f/${PhotoCalc.trimNum(lens.aperture.toDouble())}")
+        sb.append(" · 传感器 ${PhotoCalc.trimNum(lens.sensorWidthMm.toDouble())}×${PhotoCalc.trimNum(lens.sensorHeightMm.toDouble())}mm\n")
+        sb.append("超焦距约 ${PhotoCalc.formatDistance(r.hyperfocalM)}：对到这里以外，")
+        sb.append("约 ${PhotoCalc.formatDistance(r.hyperfocalM / 2f)} 到无穷远都清楚。\n")
+        val farText = r.farM?.let { PhotoCalc.formatDistance(it) } ?: "无穷远"
+        sb.append("对在 ${PhotoCalc.formatDistance(r.focusM)}：清晰范围约 ")
+        sb.append("${PhotoCalc.formatDistance(r.nearM)} – $farText。\n")
+        sb.append("手机主摄底小、景深很深；想要背景虚化靠长焦靠近拍或人像模式（算法合成不算在这里）。")
+        return sb.toString()
+    }
+
     /**
      * 成套方案弹窗。正文由 `ShootRecipeBook.detailText` 生成（commonMain 纯函数），
      * 不在这里另拼一份文案 —— 排版只维护一处。
@@ -2145,7 +2368,10 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing) return
 
         lastStats = stats
-        binding.histogram.setHistogram(stats.histogram)
+        // 亮度做底 + RGB 三通道曲线（v1.4.0）；无 RGB 数据时 View 自动退回纯亮度
+        binding.histogram.setHistograms(
+            stats.histogram, stats.rHistogram, stats.gHistogram, stats.bHistogram
+        )
         // ★ 亮度那行字**故意不在这里写**：它需要有 evDelta 才能说人话，
         //   而 rec 要到下面才算出来（见 `renderBrightness` 的调用点）。
         //   原来这里印的是「亮度 42% · 高光截断 8%」—— 两个术语，小白读完不知道该干什么。
@@ -3703,6 +3929,7 @@ class MainActivity : AppCompatActivity() {
          * ★ 值必须与页签数组下标一致（`selectTab` 里那个 arrayOf 的第 5 项）。
          */
         private const val TAB_GROWTH = 4
+        private const val TAB_TOOLS = 5
 
         /**
          * 成长页折线图的取数窗口（天）。
@@ -3756,6 +3983,9 @@ class MainActivity : AppCompatActivity() {
      * 是"我要检查曝光"时才开的工具，不该默认糊在每个人眼前。
      */
     private const val KEY_ZEBRA = "zebra_enabled"
+
+    /** 参考线样式（v1.4.0）：存 GuideStyle.name，默认三分 */
+    private const val KEY_GUIDE_STYLE = "guide_style"
 
         /** 隐私政策 v1 的同意标记。键名带版本号，将来条款升版可以重新征求同意 */
         private const val KEY_PRIVACY_ACCEPTED = "privacy_accepted_v1"
