@@ -8,6 +8,58 @@
 > ★ 但内部 `versionCode` **仍然单调递增**（Android 的 33、iOS 的 1，两端独立）：
 > 系统靠 versionCode 判断能不能覆盖安装，**回退会导致装不上**。它与用户看到的版本号是两回事。
 
+## 1.3.8 (versionCode 47 / iOS build 15) - 2026-12-27 - 「拓宽：题材方案库 + 取景器斑马纹 / 水平尺」
+
+> 范围按 clover 定：「共享逻辑 + Android 先行」（iOS 仅同步 commonMain 编译，不另做 SwiftUI 界面）。
+
+### 一、题材方案库（12 条，手选题材，不依赖 AI 场景识别）
+
+- 新增 `shared/src/commonMain/.../knowledge/ShootRecipe.kt`：`ShootRecipe` / `RecipeGroup` / `ShootRecipeBook`。
+  4 组 × 3 条 = 12 个整场方案：**夜空奇观**（烟花 / 月亮 / 银河星空）、**水与天气**（流水瀑布 / 雨景倒影 / 雪景）、
+  **城市与舞台**（车流光轨 / 舞台演唱会 / 灯会夜景）、**生活与人文**（宠物 / 儿童亲子 / 美食）。
+- 每条含：一句话要点 / 时机 / 机位与器材 / 起手参数（ISO · 快门 · 色温 · 对焦）/ 3–5 步做法 / 为什么 /
+  常见废片原因（≥2 条）/ 没有专业模式时的替代做法。色温方向与 `ParamRecommender` 同口径
+  （数值调低 = 画面变冷，调高 = 变暖）。
+- 为什么要有它：`SceneType` 只有 7 类，认不出烟花/月亮/银河/舞台这些「题材」，而它们恰恰是最需要成套方案、
+  最容易拍废的场景（月亮按夜景测光成白饼、烟花快门慢成白团）。用户自己说拍什么 → 直接给整套做法。
+- Android：技法页顶部新增「题材方案库」标题 + 横向题材胶囊（`llRecipeChips`），点题材弹详情
+  （`ShootRecipeBook.detailText` 纯文本，Android/iOS 将来共用同一排版）；选中态高亮，不落盘。
+- 与技法库 98 条分工：技法 = 单个动作（由画面推），题材方案 = 整场怎么拍（用户点选）。
+
+### 二、取景器辅助：斑马纹（过曝 / 死黑）+ 水平尺
+
+- **斑马纹**：
+  - 新增 `shared/src/commonMain/.../analysis/ZebraMap.kt`（纯逻辑，可 `commonTest`）：
+    逐格分类 `FrameStats.grid`（0..255 降采样亮度网格）为 `HIGHLIGHT`（≥250）/ `SHADOW`（≤8）/ `NONE`，
+    阈值直接引用 `FrameStatsCore.HIGHLIGHT_THRESHOLD / SHADOW_THRESHOLD`，与界面「高光截断 / 死黑」同口径；
+    尺寸不符 / NaN 一律安全处理（不足返回 null，NaN 归 NONE）。
+  - `GuideOverlayView` 新增 `submitZebra(mask, cols, rows)`：按 PreviewView 的 FILL_CENTER 比例把网格居中裁切贴图
+    （不把 4:3 硬拉成 20:9），逐行合并连续同类格子成矩形，用 dp 级斜纹 tile（BitmapShader REPEAT）绘制：
+    **暖橙斜纹 = 高光溢出，冷蓝斜纹 = 暗部死黑**。
+  - 功能页新增「斑马纹提示」开关（`swZebra`，默认关，`KEY_ZEBRA = zebra_enabled` 持久化）；
+    `render()` 里每帧（约 220ms 节拍）按开关决定送掩码或 null；关闭即清空不残留。
+- **水平尺**：`GuideOverlayView` 新增固定位置的 ±10° 横向刻度 + 倾斜标记 + 读数（「端平了」/「偏 3.2°」），
+  由既有 `submitRoll(levelRoll)` 驱动；|roll| ≤ `LEVEL_OK_DEG`（2.5°）转主色，否则暖橙。
+  与「水平参考线」互补：参考线贴地平线/画面中线、依赖构图结果；水平尺不依赖识别结果，有重力传感器读数就能看。
+  随「网格/构图引导」开关一起隐藏（`showLevelGauge`）。
+- 顺带：`submitRoll` 从 400ms 的 `renderComposition` 挪到约 220ms 的 `render()`，水平尺/参考线跟手更快。
+
+### 测试与验证
+
+- 新增 `ShootRecipeBookTest`（6 例）：12 条 / 4 组各 3 条 / 分组顺序 / id 集合与唯一 / 标题唯一 /
+  各字段非空 / 步骤 3–5 / 废片 ≥2 / 参数形态（ISO 含数字、快门含「秒」、色温 NNNNK）/ `paramLine` /
+  `detailText` 全部章节与编号步骤 / `byId`。
+- 新增 `ZebraMapTest`（8 例）：阈值与 FrameStatsCore 同源、高光/死黑边界含等号、中间值与 NaN 归 NONE、
+  行优先索引、开关单项关闭、非法尺寸返回 null、大网格只取前 cols*rows 格。
+- 全量 `tools/run-tests.ps1`：427 个测试，426 执行，0 失败（上版 412）。
+
+### 没做的（记着）
+
+- iOS 这轮没有对应界面（题材方案弹窗、斑马纹/水平尺都是 Android 先做；commonMain 的
+  `ShootRecipeBook` / `ZebraMap` 已随 iOS 框架编译，后续接 SwiftUI 可直接用）。
+- 斑马纹按「亮度区域」标记，不逐像素对齐预览裁切与前摄镜像（遵循 `GuideOverlayView` 既有近似约定）。
+- 取景器辅助的第三块「构图引导升级」这轮未动（现有三分线/水平参考/主体交点保持原样）。
+
 ## 1.3.7 (versionCode 46 / iOS build 14) - 2026-12-27 - 「修灰世界色偏指数恒为 0」
 
 ### 根因

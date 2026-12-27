@@ -1,20 +1,25 @@
 package com.shottuner.app.ui
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Shader
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
 import androidx.core.content.ContextCompat
 import com.shottuner.app.R
+import com.shottuner.app.analysis.ZebraMap
 import com.shottuner.app.growth.MissionThresholds
 import com.shottuner.app.model.CompositionHint
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -38,6 +43,8 @@ class GuideOverlayView @JvmOverloads constructor(
     // 但运行时用 ContextCompat 读同一份资源，调色板仍然只有一处。
     private val accent = ContextCompat.getColor(context, R.color.st_accent)
     private val warn = ContextCompat.getColor(context, R.color.st_warn)
+    /** 暗部死黑斑马纹用的冷蓝（与「教学」提示同色系，区别于高光的暖橙） */
+    private val cool = ContextCompat.getColor(context, R.color.st_priority_guide)
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(89, 255, 255, 255)
@@ -162,6 +169,73 @@ class GuideOverlayView @JvmOverloads constructor(
     /** 重力 roll（度）。没有地平线时作为水平判定的兜底源 */
     private var rollDeg: Float? = null
 
+    // ---------------- 取景器辅助：斑马纹 + 水平尺 ----------------
+
+    /** 斑马纹掩码（行优先，长度 cols*rows）；null = 不画 */
+    private var zebraMask: ByteArray? = null
+    private var zebraCols = 0
+    private var zebraRows = 0
+
+    /**
+     * 斜纹画笔：用一张 dp 级小 tile 平铺（BitmapShader REPEAT），
+     * 所以无论溢出区域多大，每行只画少量矩形、斜纹间距一致。
+     * 高光暖橙 / 死黑冷蓝，与界面其它地方「橙 = 硬伤、蓝 = 教学」的语义一致。
+     */
+    private val zebraHighlightPaint: Paint by lazy { buildStripePaint(Color.argb(215, 255, 183, 77)) }
+    private val zebraShadowPaint: Paint by lazy { buildStripePaint(Color.argb(205, 159, 198, 232)) }
+
+    private val levelBackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(120, 0, 0, 0)
+        style = Paint.Style.FILL
+    }
+    private val levelRulerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(200, 255, 255, 255)
+        strokeWidth = dp(1.5f)
+        style = Paint.Style.STROKE
+    }
+    private val levelTickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(220, 255, 255, 255)
+        strokeWidth = dp(1.5f)
+    }
+    private val levelMarkerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val levelTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 10f, resources.displayMetrics)
+        textAlign = Paint.Align.CENTER
+    }
+    private val levelTextShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(180, 0, 0, 0)
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 10f, resources.displayMetrics)
+        textAlign = Paint.Align.CENTER
+    }
+
+    /** 水平尺开关（随构图引导一起关；关掉后取景器只剩画面） */
+    var showLevelGauge: Boolean = true
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /**
+     * 送一帧斑马纹掩码（`ZebraMap.build` 的结果）。
+     * 传 null 即关闭（掩码清空后只剩取景画面）。
+     */
+    fun submitZebra(mask: ByteArray?, cols: Int, rows: Int) {
+        val valid = mask != null && cols > 0 && rows > 0 && mask.size >= cols * rows
+        if (!valid) {
+            if (zebraMask != null) {
+                zebraMask = null
+                invalidate()
+            }
+            return
+        }
+        zebraMask = mask
+        zebraCols = cols
+        zebraRows = rows
+        invalidate()
+    }
+
     private var hint: CompositionHint? = null
     /** null 表示还没收到姿态数据；此时不画俯仰刻度，避免出现一根假的 0° 线 */
     private var pitchDeg: Float? = null
@@ -281,8 +355,10 @@ class GuideOverlayView @JvmOverloads constructor(
         if (w < 10f || h < 10f) return
 
         if (showGrid) drawThirds(canvas, w, h)
+        drawZebra(canvas, w, h)
         if (!showGuides) return
 
+        if (showLevelGauge) drawSpiritLevel(canvas, w, h)
         if (showPitchGauge) drawPitchGauge(canvas, w, h)
 
         val hint = hint ?: return
@@ -484,6 +560,126 @@ class GuideOverlayView @JvmOverloads constructor(
 
     private fun dp(v: Float): Float = v * resources.displayMetrics.density
 
+    /** dp 级斜纹 tile：两条斜线跨 tile 边界连续（REPEAT 平铺后是一条条等距斜纹） */
+    private fun buildStripePaint(stripeColor: Int): Paint {
+        val t = dp(9f).roundToInt().coerceAtLeast(4)
+        val tile = Bitmap.createBitmap(t, t, Bitmap.Config.ARGB_8888)
+        val c = Canvas(tile)
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = stripeColor
+            strokeWidth = dp(2.4f)
+            style = Paint.Style.STROKE
+        }
+        val half = t / 2f
+        c.drawLine(0f, half, half, 0f, line)
+        c.drawLine(half, t.toFloat(), t.toFloat(), half, line)
+        return Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        }
+    }
+
+    /**
+     * 斑马纹：在高光溢出 / 死黑的格子上铺斜纹。
+     *
+     * 贴图规则与预览一致（FILL_CENTER）：网格按自身宽高比放大到铺满视图，多出的部分居中裁掉 —
+     * 不是把 4:3 的网格硬拉成 20:9，否则斑马纹的纵向位置会整体错位。
+     * 逐行把连续同类的格子合并成一个矩形再画，避免几千次 drawRect。
+     * 前摄预览有水平镜像，这里不做逐像素翻转 —— 斑马纹只标记亮度区域，遵循类注释的近似约定。
+     */
+    private fun drawZebra(canvas: Canvas, w: Float, h: Float) {
+        val mask = zebraMask ?: return
+        val cols = zebraCols
+        val rows = zebraRows
+        if (cols <= 0 || rows <= 0 || mask.size < cols * rows) return
+
+        val contentAspect = cols.toFloat() / rows.toFloat()
+        val viewAspect = w / h
+        val dw: Float
+        val dh: Float
+        if (contentAspect > viewAspect) {
+            dh = h
+            dw = h * contentAspect
+        } else {
+            dw = w
+            dh = w / contentAspect
+        }
+        val left = (w - dw) / 2f
+        val top = (h - dh) / 2f
+        val cw = dw / cols
+        val ch = dh / rows
+
+        for (r in 0 until rows) {
+            val rowTop = top + r * ch
+            val rowBottom = rowTop + ch + 0.5f
+            if (rowBottom < 0f || rowTop > h) continue
+            var c = 0
+            while (c < cols) {
+                val kind = mask[r * cols + c]
+                if (kind == ZebraMap.NONE) {
+                    c++
+                    continue
+                }
+                var end = c + 1
+                while (end < cols && mask[r * cols + end] == kind) end++
+                val x0 = left + c * cw
+                val x1 = left + end * cw + 0.5f
+                if (x1 > 0f && x0 < w) {
+                    val paint = if (kind == ZebraMap.HIGHLIGHT) zebraHighlightPaint else zebraShadowPaint
+                    canvas.drawRect(x0, rowTop, x1, rowBottom, paint)
+                }
+                c = end
+            }
+        }
+    }
+
+    /**
+     * 水平尺：一条 ±10° 的横向刻度 + 当前倾斜标记 + 读数（「端平了」/「偏 3.2°」）。
+     *
+     * 与「水平参考线」分工：参考线贴在画面里的地平线上（没有地平线就贴画面中线），
+     * 只在有构图结果时画；水平尺是**固定位置**的读数 —— 只要有重力传感器数据，
+     * 不管识别没识别到地平线，都能看出现在歪了几度、往哪边歪。
+     * |roll| ≤ [LEVEL_OK_DEG]（2.5°）时转主色并写「端平了」，与参考线转绿同一阈值。
+     */
+    private fun drawSpiritLevel(canvas: Canvas, w: Float, h: Float) {
+        val roll = rollDeg ?: return
+        if (!roll.isFinite()) return
+        val cx = w * 0.5f
+        // 顶栏（44dp 起）与教练提示槽之下；小屏/横屏至少落在 132dp 处
+        val cy = maxOf(dp(132f), h * 0.24f)
+        val half = dp(60f)
+        val padH = dp(10f)
+        val pillH = dp(22f)
+        canvas.drawRoundRect(
+            cx - half - padH, cy - pillH / 2f,
+            cx + half + padH, cy + pillH / 2f,
+            pillH / 2f, pillH / 2f, levelBackPaint
+        )
+        val ok = abs(roll) <= LEVEL_OK_DEG
+        val active = if (ok) accent else warn
+        levelRulerPaint.color = if (ok) accent else Color.argb(200, 255, 255, 255)
+        canvas.drawLine(cx - half, cy, cx + half, cy, levelRulerPaint)
+        val marks = intArrayOf(-10, -5, 0, 5, 10)
+        for (m in marks) {
+            val x = cx + (m / MAX_ROLL_DEG) * half
+            val tick = if (m == 0) dp(5f) else dp(3f)
+            canvas.drawLine(x, cy - tick, x, cy + tick, levelTickPaint)
+        }
+        val off = (roll / MAX_ROLL_DEG).coerceIn(-1f, 1f) * half
+        levelMarkerPaint.color = active
+        canvas.drawCircle(cx + off, cy, dp(4f), levelMarkerPaint)
+        val label = if (ok) "端平了" else "偏 ${fmtAngle(abs(roll))}°"
+        levelTextPaint.color = active
+        val ty = cy + pillH / 2f + dp(12f)
+        canvas.drawText(label, cx, ty + dp(1.2f), levelTextShadowPaint)
+        canvas.drawText(label, cx, ty, levelTextPaint)
+    }
+
+    /** 度数显示：最多 1 位小数，整数不拖「.0」 */
+    private fun fmtAngle(deg: Float): String {
+        val v = (deg * 10f).roundToInt() / 10f
+        return if (v == v.toInt().toFloat()) v.toInt().toString() else v.toString()
+    }
+
     companion object {
         const val TASK_NONE = 0
         const val TASK_COMPOSITION = 1
@@ -504,6 +700,9 @@ class GuideOverlayView @JvmOverloads constructor(
 
         /** 到位动画时长 */
         const val RING_ANIM_MS = 160L
+
+        /** 水平尺的满量程（±10°）：超过 ±10° 的倾斜标记贴在端点不再往外跑 */
+        const val MAX_ROLL_DEG = 10f
 
         /** 未到位时环的颜色（与现有 `targetPaint` 同色的白 59%） */
         private val IDLE_RING_COLOR = Color.argb(150, 255, 255, 255)

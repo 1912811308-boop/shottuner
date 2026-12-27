@@ -1302,6 +1302,40 @@
                     android:textSize="10sp" />
 
                 <!--
+                  取景辅助：斑马纹（v1.3.8）。默认关闭 —— 斜纹会盖在取景画面上，
+                  是"我要检查曝光"时才开的工具，不是人人每张都要看。
+                -->
+                <TextView
+                    android:id="@+id/tvZebraTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="斑马纹提示"
+                    android:textColor="@color/st_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <Switch
+                    android:id="@+id/swZebra"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:checked="false"
+                    android:showText="false"
+                    android:switchPadding="10dp"
+                    android:text="取景时标出过曝 / 死黑区域"
+                    android:textColor="@color/st_text_option"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/tvZebraHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="暖橙斜纹 = 亮部过曝没细节；冷蓝斜纹 = 暗部压成死黑。有取景画面时即时刷新"
+                    android:textColor="@color/st_text_faint"
+                    android:textSize="10sp" />
+
+                <!--
                   悬浮窗方向（v3.1.2 手动兜底）。
 
                   为什么一定要有这一档：真机上的旋转行为因 ROM 而异 —— 有的厂商把系统相机做成
@@ -1447,6 +1481,43 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:visibility="gone">
+
+                <!--
+                  题材方案库（v1.3.8）：手选题材 → 成套方案弹窗。
+                  为什么放在技法页顶部：它和"此刻最该注意的技法"是同一类需求
+                  （现在拍什么、怎么拍），只是来源不同 —— 一个靠画面推，一个靠用户点。
+                -->
+                <TextView
+                    android:id="@+id/tvRecipeTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="题材方案库"
+                    android:textColor="@color/st_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvRecipeHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="手选题材直接看成套方案：烟花 / 月亮 / 银河 / 流水 / 雪景 / 舞台 …"
+                    android:textColor="@color/st_text_dim"
+                    android:textSize="11sp" />
+
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/llRecipeChips"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
 
                 <TextView
                     android:id="@+id/tvSkillTitle"

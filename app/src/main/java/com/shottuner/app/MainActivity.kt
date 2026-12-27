@@ -58,6 +58,7 @@ import com.shottuner.app.analysis.SceneClassifier
 import com.shottuner.app.analysis.ScoreBoard
 import com.shottuner.app.analysis.ScoreDimension
 import com.shottuner.app.analysis.ScoreResult
+import com.shottuner.app.analysis.ZebraMap
 import com.shottuner.app.camera.CameraEngine
 import com.shottuner.app.camera.LensSignals
 import com.shottuner.app.camera.ManualWriteGate
@@ -97,6 +98,8 @@ import com.shottuner.app.knowledge.PromptFeedback
 import com.shottuner.app.knowledge.PromptPriority
 import com.shottuner.app.knowledge.PromptScheduler
 import com.shottuner.app.knowledge.PromptSignals
+import com.shottuner.app.knowledge.ShootRecipe
+import com.shottuner.app.knowledge.ShootRecipeBook
 import com.shottuner.app.knowledge.TechCategory
 import com.shottuner.app.knowledge.TechSignals
 import com.shottuner.app.knowledge.Technique
@@ -274,6 +277,9 @@ class MainActivity : AppCompatActivity() {
     private var currentAdvice: List<FeatureSuggestion> = emptyList()
     private var currentSkillCategory: TechCategory? = null
 
+    /** 题材方案库：最近一次点开的题材 id（只用于胶囊选中态，不落盘） */
+    private var selectedRecipeId: String? = null
+
     /**
      * 成长页取数的「轮次令牌」。
      *
@@ -439,6 +445,7 @@ class MainActivity : AppCompatActivity() {
         // 布局一改就静默失效且不报错 —— 本次 P0-1/P0-2 正好改布局，那种写法必挂。
         setupVolumeShutterSwitch()
         setupWatermarkSwitch()
+        setupZebraSwitch()
         setupOverlayOrientationSelector()
         setupReviewCard()
         setupMissionUi()
@@ -527,6 +534,7 @@ class MainActivity : AppCompatActivity() {
 
         buildIntentChips()
         buildSkillChips()
+        buildRecipeChips()
         selectTab(TAB_PHOTO)
         renderDeviceInfo()
         renderFeatures()
@@ -1123,6 +1131,23 @@ class MainActivity : AppCompatActivity() {
 
     /** 水印是否开启。每次拍照时读一次，不缓存 —— 设置改了下一张就生效。默认关。 */
     private fun watermarkEnabled(): Boolean = uiPrefs.getBoolean(KEY_WATERMARK, false)
+
+    /**
+     * 功能页的「斑马纹提示」开关（v1.3.8）。默认关。
+     *
+     * 只影响取景器叠加层：开启后每帧把 `FrameStats.grid` 交给 `ZebraMap.build` 分成
+     * 高光溢出（暖橙斜纹）/ 死黑（冷蓝斜纹）格子，由 `GuideOverlayView.submitZebra` 画出来。
+     * 关掉立即清空掩码，不残留上一帧的斜纹。
+     */
+    private fun setupZebraSwitch() {
+        binding.swZebra.isChecked = uiPrefs.getBoolean(KEY_ZEBRA, false)
+        binding.swZebra.setOnCheckedChangeListener { _, checked ->
+            uiPrefs.edit().putBoolean(KEY_ZEBRA, checked).apply()
+        }
+    }
+
+    /** 斑马纹是否开启。每次渲染读一次，不缓存 —— 开关一拨下一帧就生效 */
+    private fun zebraEnabled(): Boolean = uiPrefs.getBoolean(KEY_ZEBRA, false)
 
     /**
      * 悬浮窗自己的设置（拖动位置 + 朝向档位）。
@@ -1806,6 +1831,63 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ---------------- 题材方案库（v1.3.8） ----------------
+
+    /**
+     * 题材胶囊：12 个题材按 `ShootRecipeBook.all` 的顺序排一行。
+     * 点一下 → 成套方案弹窗（[showRecipeDialog]）。选中态只影响胶囊高亮，不落盘。
+     */
+    private fun buildRecipeChips() {
+        binding.llRecipeChips.removeAllViews()
+        for (recipe in ShootRecipeBook.all) {
+            val tv = TextView(this).apply {
+                text = recipe.title
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                gravity = Gravity.CENTER
+                setOnClickListener {
+                    selectedRecipeId = recipe.id
+                    updateRecipeChipStyle()
+                    showRecipeDialog(recipe)
+                }
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.rightMargin = dp(6)
+            binding.llRecipeChips.addView(tv, lp)
+        }
+        updateRecipeChipStyle()
+    }
+
+    private fun updateRecipeChipStyle() {
+        val list = ShootRecipeBook.all
+        for (i in 0 until binding.llRecipeChips.childCount) {
+            val tv = binding.llRecipeChips.getChildAt(i) as TextView
+            val selected = list.getOrNull(i)?.id == selectedRecipeId
+            if (selected) {
+                tv.setBackgroundResource(R.drawable.bg_chip)
+                tv.setTextColor(ContextCompat.getColor(this, R.color.st_accent))
+            } else {
+                tv.background = null
+                tv.setTextColor(ContextCompat.getColor(this, R.color.st_text_dim))
+            }
+        }
+    }
+
+    /**
+     * 成套方案弹窗。正文由 `ShootRecipeBook.detailText` 生成（commonMain 纯函数），
+     * 不在这里另拼一份文案 —— 排版只维护一处。
+     */
+    private fun showRecipeDialog(recipe: ShootRecipe) {
+        AlertDialog.Builder(this)
+            .setTitle("${recipe.title} · ${recipe.group.label}")
+            .setMessage(ShootRecipeBook.detailText(recipe))
+            .setPositiveButton("知道了", null)
+            .show()
+    }
+
     /** 技法页顶部的图鉴进度：已解锁 N / 98 + 进度条。每次渲染技法页时刷新。 */
     private fun renderDexProgress() {
         val unlocked = DexStore.unlockedCount(this)
@@ -2106,6 +2188,18 @@ class MainActivity : AppCompatActivity() {
 
         renderComposition(stats)
 
+        // 水平尺 / 水平参考线的读数跟 UI 渲染节拍（约 220ms）刷新 ——
+        // 放在 renderComposition 外是因为它 400ms 才走一次，传感器读数会慢半拍。
+        // 必须跟判定用**同一个 roll**（规格 §3.2）：两处读不同的源，就会出现"线绿了但环没绿"；
+        // NaN 表示传感器这次没给数，overlay 会据此把线退回白色，不带着上一次的读数一直绿着。
+        binding.guideOverlay.submitRoll(levelRoll ?: Float.NaN)
+        // 斑马纹：只有开关打开才计算掩码（每帧约 19k 格，5Hz 足够）；关掉时传 null 清空斜纹
+        binding.guideOverlay.submitZebra(
+            if (zebraEnabled()) ZebraMap.build(stats.grid, stats.gridCols, stats.gridRows) else null,
+            stats.gridCols,
+            stats.gridRows
+        )
+
         if (currentTab == TAB_VIDEO) renderVideo()
 
         // 功能建议变化慢，1.5 秒一次足够，否则文字一直在跳
@@ -2318,10 +2412,6 @@ class MainActivity : AppCompatActivity() {
         renderScoreDetail(stats, comp)
         // 构图本来就按 400ms 节流，这里强制刷新一次，让机位建议紧跟构图结果
         updateFramingLine(force = true)
-        // 水平参考线的"端平了没"必须跟判定用**同一个 roll**（规格 §3.2）：
-        // 两处读不同的源，就会出现"线绿了但环没绿"。NaN 表示传感器这次没给数，
-        // overlay 会据此把线退回白色 —— 不这么做，线会带着上一次的读数一直绿着。
-        binding.guideOverlay.submitRoll(levelRoll ?: Float.NaN)
         // G1：任务状态机的唯一判定入口，直接搭这条 400ms 节拍（规格 §3.5）
         tickMission(stats, comp)
     }
@@ -2676,6 +2766,8 @@ class MainActivity : AppCompatActivity() {
         gridOffAt = if (guidesOn) -1L else SystemClock.elapsedRealtime()
         binding.guideOverlay.showGrid = guidesOn
         binding.guideOverlay.showGuides = guidesOn
+        // 水平尺属于"构图引导"这一组辅助（用户关网格时一并让画面干净）
+        binding.guideOverlay.showLevelGauge = guidesOn
         binding.btnGuide.text = if (guidesOn) "网格" else "已关"
         binding.btnGuide.setTextColor(
             ContextCompat.getColor(
@@ -3658,6 +3750,12 @@ class MainActivity : AppCompatActivity() {
      * 默认关等于这个功能不存在。存 SharedPreferences，关掉后保存的照片不带水印。
      */
     private const val KEY_WATERMARK = "watermark_enabled"
+
+    /**
+     * 斑马纹提示开关（v1.3.8）。默认关 —— 斜纹会盖在取景画面上，
+     * 是"我要检查曝光"时才开的工具，不该默认糊在每个人眼前。
+     */
+    private const val KEY_ZEBRA = "zebra_enabled"
 
         /** 隐私政策 v1 的同意标记。键名带版本号，将来条款升版可以重新征求同意 */
         private const val KEY_PRIVACY_ACCEPTED = "privacy_accepted_v1"
