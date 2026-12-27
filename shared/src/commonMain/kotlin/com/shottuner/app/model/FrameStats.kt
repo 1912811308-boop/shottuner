@@ -58,12 +58,24 @@ class FrameStats(
     /** 中心与全图亮度差，用于判断主体是否欠曝 */
     val centerBias: Float get() = centerLuma - meanLuma
 
-    /** 灰世界色偏指数：正值偏暖（红多），负值偏冷（蓝多） */
+    /**
+     * 灰世界色偏指数：正值偏暖（红多），负值偏冷（蓝多）；1.0 = R/B 差一倍（约 1 EV）。
+     *
+     * 与 `python/shottuner/stats.py::color_cast_index` 同口径：
+     * `log2(max(R, 1e-6) / max(B, 1e-6))`。
+     *
+     * ★ 1.3.6 及以前这里是 `if (meanR < 1f) 1f else meanR` —— `meanR/meanB` 是 0..1 的
+     *   归一化均值（不是 0..255），两边永远被替换成 1，结果**恒等于 0**，
+     *   连锁让 `SceneClassifier` 的室内「暖色偏 +0.40 / +0.20」两档永远加不上。
+     *   1.3.7 改回 1e-6 的下限，与 Python 参考实现逐位对齐。
+     *   非有限输入（NaN / ±Inf）返回 0（中性），不让脏数据污染场景判定。
+     */
     val colorCastIndex: Float
         get() {
-            val r = if (meanR < 1f) 1f else meanR
-            val b = if (meanB < 1f) 1f else meanB
-            return (log2(r / b))
+            if (!meanR.isFinite() || !meanB.isFinite()) return 0f
+            val r = if (meanR < 1e-6f) 1e-6f else meanR
+            val b = if (meanB < 1e-6f) 1e-6f else meanB
+            return log2(r / b)
         }
 
     /** 对比度偏低的粗略判断 */

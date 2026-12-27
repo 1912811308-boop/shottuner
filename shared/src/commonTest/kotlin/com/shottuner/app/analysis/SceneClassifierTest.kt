@@ -218,4 +218,47 @@ class SceneClassifierTest {
         assertEquals(SceneType.PORTRAIT, result.scene)
         assertEquals("AI·人脸", result.source)
     }
+
+    /**
+     * 室内暖光：亮部不溢出（p95 ≤ 0.90）、亮度居中偏暗、R 明显多于 B。
+     *
+     * 1.3.6 及以前 `FrameStats.colorCastIndex` 恒为 0 → 室内那两档暖色偏加分（+0.40 / +0.20）
+     * 永远加不上，室内只有 0.30 分，反而输给风景的 0.60 ⇒ 暖光室内被教成拍风景。
+     * 1.3.7 修好后室内 = 0.90 > 风景 0.60，必须判成 INDOOR。
+     */
+    private fun warmIndoorStats(meanR: Float = 0.44f, meanB: Float = 0.26f): FrameStats = FrameStats(
+        histogram = FloatArray(256),
+        meanLuma = 0.32f,
+        p05 = 0.08f,
+        p50 = 0.28f,
+        p95 = 0.62f,
+        highlightClip = 0.0f,
+        shadowClip = 0.20f,
+        meanR = meanR,
+        meanG = 0.30f,
+        meanB = meanB,
+        saturation = 0.42f,
+        centerLuma = 0.34f,
+        edgeDensity = 0.18f,
+        skinRatio = 0.02f,
+        width = 640,
+        height = 480
+    )
+
+    @Test
+    fun warmCastReachesIndoorBoost() {
+        val result = SceneClassifier.classify(warmIndoorStats())
+        assertEquals(
+            SceneType.INDOOR,
+            result.scene,
+            "暖光室内被判成 ${result.scene} —— 色偏加分没生效（colorCastIndex 又是 0？）"
+        )
+    }
+
+    /** 同一构图换成偏冷色（R 少 B 多）：不该靠色偏硬加室内分，此消彼长下归风景。 */
+    @Test
+    fun coolCastDoesNotAddIndoorBoost() {
+        val result = SceneClassifier.classify(warmIndoorStats(meanR = 0.26f, meanB = 0.44f))
+        assertEquals(SceneType.LANDSCAPE, result.scene)
+    }
 }

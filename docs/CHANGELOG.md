@@ -8,6 +8,38 @@
 > ★ 但内部 `versionCode` **仍然单调递增**（Android 的 33、iOS 的 1，两端独立）：
 > 系统靠 versionCode 判断能不能覆盖安装，**回退会导致装不上**。它与用户看到的版本号是两回事。
 
+## 1.3.7 (versionCode 46 / iOS build 14) - 2026-12-27 - 「修灰世界色偏指数恒为 0」
+
+### 根因
+
+`FrameStats.colorCastIndex`（`shared/src/commonMain/.../model/FrameStats.kt`）的护栏写成了
+`if (meanR < 1f) 1f else meanR`，而 `meanR/meanB` 是 **0..1 的归一化均值**（`sum/像素数/255`），
+不是 0..255 ⇒ 两边永远被替换成 1，`log2(1/1)` **恒等于 0**。
+Python 参考实现 `python/shottuner/stats.py::color_cast_index` 写的是 `max(mean_r, 1e-6)`，
+Kotlin 移植时把 `1e-6f` 写丢成了 `1f`。结果合法（不抛异常、不 NaN），只是悄悄失效。
+
+### 影响（真 bug，两端共用 commonMain 同时受影响）
+
+- `SceneClassifier` 室内规则的两档「暖色偏」加分（`colorCastIndex > 0.15` +0.40、`> 0.35` +0.20）
+  **永远加不上** ⇒ 亮部不溢出的暖光室内只拿 0.30 分（通用底分），常输给风景 0.60
+  ⇒ 暖光室内被教成拍风景（构图/参数建议整套跟着错）。
+- `MainActivity.buildTechSignals` 的 `TechSignals.colorCast` 恒为 0（当前知识层尚无消费者，一并恢复真值）。
+- 修复后 `colorCastIndex = log2(max(R,1e-6) / max(B,1e-6))`：正值偏暖、负值偏冷、1.0 = R/B 差一倍；
+  NaN / ±Inf 返回 0（中性）。与 Python 参考实现同口径。
+
+### 测试
+
+- 新增 `FrameStatsTest`（7 例）：中性=0、偏暖 log2(2)=+1、偏冷=-1、真实暖室内 0.44/0.26 ≈ 0.759 越过两档阈值、
+  0/极小值护栏有限、NaN/±Inf 回落 0。
+- `SceneClassifierTest` 新增 2 例：同样的暖光室内构图（p95 0.62 不溢出、meanLuma 0.32）
+  判 `INDOOR`（修前会输给 `LANDSCAPE`）；同构图换成偏冷色不加室内分、归 `LANDSCAPE`。
+- `ScoreBoard.warmCoolShift` 的注释里「不用 colorCastIndex 因为它是坏的」已过期，改为口径不同（带符号对数 vs 0..1 幅度）。
+
+### 没做的（记着，没混进这版）
+
+- iOS 仍未在真机装过（unsigned ipa 需重签）；本轮只改 commonMain + 版本号，iOS 侧靠 CI 编译与静态门禁。
+- 悬浮窗仍不知道当前前摄/后摄（按之前约定先不动）。
+
 ## 1.3.6 (versionCode 45 / iOS build 13) - 2026-12-27 - 「食物出得来 + 图鉴解锁口径更正 + 一批小修」
 
 ### 一、AI 判成「食物」时，美食技巧一条都出不来（真 bug，两端）

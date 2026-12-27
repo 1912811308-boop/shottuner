@@ -557,10 +557,9 @@ object ScoreBoard {
     /**
      * 暖冷偏移：`|R−B| / max(R,B)`，取值 0..1，0 = 灰世界不偏色。
      *
-     * 不用 `FrameStats.colorCastIndex`：那个的护栏写成了
-     * `if (meanR < 1f) 1f else meanR`，而 `meanR/meanB` 是 0..1 的归一化值，
-     * 于是两边永远都被替换成 1 → 恒等于 0（见 FrameStats.kt:62-67）。
-     * 这里直接按比值算，0..1 的数据就能用；`hi <= 0` 时返回 0，不拿 0/0 造出 NaN。
+     * 刻意不复用 `FrameStats.colorCastIndex`（1.3.7 已修好）：那是**带符号的对数比值**
+     * （暖正冷负），这里要的是**不分冷暖、只看偏离幅度**的 0..1 线性量，口径不同。
+     * `hi <= 0` 时返回 0，不拿 0/0 造出 NaN。
      */
     private fun warmCoolShift(stats: FrameStats): Float {
         val hi = max(stats.meanR, stats.meanB)
