@@ -21,8 +21,8 @@
 #     lib/armeabi-v7a/libface_detector_v2_jni.so
 #     lib/armeabi-v7a/libimage_processing_util_jni.so
 #     lib/armeabi-v7a/libmlkitcommonpipeline.so
-#   ⇒ 只有 3 个不同的库名，两个 ABI 各一份（abiFilters 是 arm64-v8a + armeabi-v7a，
-#     见 app/build.gradle.kts）。三个都是 **ML Kit / TFLite 管线自带**：
+#   ⇒ 只有 3 个不同的库名（1.3.6 起 abiFilters 只留 arm64-v8a，只剩一份；此前是
+#     arm64-v8a + armeabi-v7a 两份，见 app/build.gradle.kts）。三个都是 **ML Kit / TFLite 管线自带**：
 #       · libmlkitcommonpipeline        ML Kit 通用推理管线
 #       · libface_detector_v2_jni       人脸检测（com.google.mlkit:face-detection）
 #       · libimage_processing_util_jni  图像预处理

@@ -8,6 +8,80 @@
 > ★ 但内部 `versionCode` **仍然单调递增**（Android 的 33、iOS 的 1，两端独立）：
 > 系统靠 versionCode 判断能不能覆盖安装，**回退会导致装不上**。它与用户看到的版本号是两回事。
 
+## 1.3.6 (versionCode 45 / iOS build 13) - 2026-12-27 - 「食物出得来 + 图鉴解锁口径更正 + 一批小修」
+
+### 一、AI 判成「食物」时，美食技巧一条都出不来（真 bug，两端）
+
+`SceneClassifier` 的 `AiScene → SceneType` 映射把 `FOOD` 跟 `PET/FLOWER` 一起塞进了 `GENERAL`，
+而 `food_*` 技法的 `trigger.scenes` 写的是 `INDOOR`、`PromptEngine.sceneCategories` 也只有
+`INDOOR` 那一支收 `TechCategory.FOOD` ⇒ 认出一盘菜 → 场景落 GENERAL（只有 2 条通用兜底）→
+**美食技法永远轮不到**。
+
+改成 `FOOD → INDOOR`，`PET/FLOWER` 仍 `GENERAL`（没有对应池子）。iOS 复用同一张表，自动一起修好。
+连带变化（合理）：拍菜时兜底「精选」从「白加黑减 + 先保高光」变成「手肘抵住墙 + 白加黑减」，
+`ParamRecommender` 的室内预设与 `needsTripod` 也更容易为真（暗饭桌）。
+已核过 `PromptEngine` 全部按 scene 的分支：只有 3 处判断且只认 NIGHT/PORTRAIT，INDOOR 与 GENERAL 逐字等价，
+**不会**把食物误判成室内弱光。
+
+### 二、功能页在前置镜头下仍给「切 46mm 长焦」「别切长焦」
+
+- iOS：`FeatureAdvisor` 用 `profile.main?.isBack == false` 判出前置（`CameraSession.currentDeviceProfile()`
+  给的是当前镜头）⇒ 前置不再给长焦/焦段建议、能力表改为「前置镜头 …」。
+- Android：`HardwareProbe` 只把后摄镜头塞进 `DeviceProfile`（`main.isBack` 恒 true），档案判不出前置。
+  给 `FeatureAdvisor.advise / capabilitySheet` 加了显式 `isFront: Boolean = false`，
+  `MainActivity.renderFeatures()` 传 `engine?.isFront == true`（与档案判据取「或」）。
+  录屏浮窗 `ScreenCaptureService` 仍不传：浮在系统相机上方，手上是哪颗镜头我们不知道。
+
+### 三、ScoreBoard 建议词表 7 → 20（按场景细分）
+
+1.3.5 及以前只有 7 个 tipId。现在按 `scene` 细分到 20 条（`ScoreBoard.MISSION_TIP_IDS`）：
+夜里有 `night_protect_highlights` / `night_iso_ceiling`、逆光有 `silhouette_meter_sky`、
+室内偏色有 `indoor_one_color_temp`、街头竖边有 `street_vertical_lines` 等 ——
+**它是让复盘建议更贴题**（「夜里亮部糊了」不会再说成通用那句），文案与技法语义逐条对齐。
+原有 7 条在原有条件下仍产出原 id / 原文案；没有一条断言被放宽。
+
+### 四、★ 更正一个此前说错的事实：可解锁不是 7 条，是 64 条
+
+之前说「98 条图鉴只有 7 条能解锁、91 条永远点不亮」来自 `TechniqueDex` 文件头一段过期注释
+（只算了 `ScoreBoard` 的 tipId 词表，**漏了「维度通道」**）。实际：
+- `DexStore.tryUnlockByDimension`（`MainActivity.unlockDexByDimension` 拍照后就在调）：
+  某一维达标就解锁该维度下一条未解锁的技法，每天最多一条，共用 `shouldUnlock` 的防刷门；
+- `DIMENSION_OF` 里有维度归属的 **64 条**都能这样逐条解锁；只有 **34 条纯知识**（自拍 / 运镜 / 参数 / 避坑）不可解锁。
+- `tryUnlock`（tipId 通道）目前没有调用点；`TaskPicker` 白名单只放行 3 个 tipId 派任务卡（设计，不是 bug）。
+
+相关过期注释（`DexStore.kt` / `TechniqueDexBridge.kt` / 本文件）一并改成事实。
+
+### 五、Android 小修
+
+- **重试保留镜头朝向**：`retryCamera()` 重建 `CameraEngine` 时，新引擎 `isFront` 默认 `false` ⇒ 前置上出错点重试悄悄变回后摄。
+  改为构造参数 `startOnFront`：`MainActivity` 存 `frontOnNextStart`，重试时读 `engine?.isFront` 传入 ——
+  构造期即生效，不存在「标记改了、画面没变」的中间态。（`isFront` 仍 `private set`，没有开后门。）
+- **锁定态开「本机写入」写入口径**：`toggleMode()` 原来用 `lastRecommendation`，而锁定（`locked`）时面板显示的是 `lockedRec`。
+  抽 `currentDisplayRec()`：`if (locked && lockedRec != null) lockedRec else lastRecommendation`，`onFrame` 与 `toggleMode` 同源。
+- **只留 arm64-v8a**：APK **38.5 MB → 26.8 MB**（实测 28,143,271 字节）。代价：32 位老机型不再兼容；现代机不受影响。
+- 图鉴进度文案：`已解锁 N / 98 · 跟着练可点亮部分条目`。
+
+### 六、iOS 小修
+
+- **兜底提示节拍 48 秒 → 8 秒**：`TechniqueTipFallback.pick` 的下标从 `nowMs / FALLBACK_ROTATE_MS`（48000）
+  改成 `nowMs / GUIDE_INTERVAL_MS`（8000），与 Android R10 同拍；池子滑窗仍 48 秒（`PromptEngine.fallbackPool` 未动）。
+  测试改成按 8 秒步采样，仍断言「15 条批次 C 全可达」；另加「一个 48 秒周期 6 拍走遍整池」。
+- 图鉴文案补「跟着练可点亮部分条目」，清掉 8 处过期 83。
+
+### 验证
+
+- 测试 **404 executed** 全绿（app 157 + shared 247）
+- 7 道门禁 + APK 产物扫描（真件 + 真实 mapping）绿
+- APK `versionCode 45` / 26.8 MB（仅 arm64-v8a）
+
+### 这轮发现、但未在清单里、还没修的两处
+
+1. **`FrameStats.colorCastIndex` 恒为 0**：护栏写成了 `if (meanR < 1f) 1f else meanR`，而 `meanR/meanB` 是 0..1 的归一化均值
+   ⇒ 两边几乎永远是 1，`log2(1/1)=0`；连带 `SceneClassifier` 里两条「暖色 → 判室内」加分规则永远不触发。
+   修是一行护栏 + 场景判定测试，改动会影响判场景，留到下一版单独做。
+2. `ScreenCaptureService` 的录屏浮窗在前置时仍可能出后摄口径建议（不知道系统相机用的是哪颗镜头）。
+
+
 ## 1.3.5 (versionCode 44 / iOS build 12) - 2026-11-28 - 「iOS 补齐：配色与提示」
 
 1.3.4 的两件改动只落了 Android。clover 问「苹果版本的呢」，一核发现 iOS 只吃到一半。
