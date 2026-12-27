@@ -18,17 +18,28 @@ import com.shottuner.app.model.SceneType
  *
  * 这个对象补的就是那一段：**`ScoreBoard` 没话说时，从同一个技法池里轮一条**。
  *
- * ## 三条铁律（改这里的代码之前先读）
+ * ## 四条铁律（改这里的代码之前先读）
  *
  * 1. **池子只有一份**：直接用 [PromptEngine.fallbackPool]，绝不另写一套。
  *    两套池子必然分叉 —— 分叉的表现是「Android 教 A、iOS 教 B」，而两边都"看起来正常"，
- *    没人会发现。窗口步进（[PromptEngine.FALLBACK_ROTATE_MS]）也同理，共用同一个常量。
+ *    没人会发现。池子的滑窗步进（[PromptEngine.FALLBACK_ROTATE_MS]）也同理，共用同一个常量。
  * 2. **精选话术不上 iOS**：池子的前两位是 R10 的「保底话术」（`白加黑减` / `先保高光` 那几句），
  *    它们是 Android 在"连一条库内候选都没轮到"时垫底用的。iOS 已经有 `ScoreBoard`
  *    的分数建议，不该退化成那几句泛泛的口诀，所以取之前把整张精选表剔掉。
- * 3. **相位要稳**：同一个 48 秒窗口内多次调用必须返回**同一条**。
+ * 3. **轮播节拍要与 Android 一致（8 秒 = [SchedulerConfig.GUIDE_INTERVAL_MS]）**：
+ *    Android 的 R10 用 `(now / GUIDE_INTERVAL_MS) mod pool.size` 取下标，也就是
+ *    **每 8 秒换一句**；池子本身则按 48 秒（[PromptEngine.FALLBACK_ROTATE_MS] =
+ *    6 × 8 秒）整体滑一格。两边是**两个不同周期的旋钮**，不能混用：
+ *    - 池子滑窗 = 48 秒：决定"这一批能选的是哪 6 条"；
+ *    - 池内轮播 = 8 秒：决定"这一批里现在轮到第几条"。
+ *    早先这里错把下标也按 48 秒走（`now / FALLBACK_ROTATE_MS`），结果 iOS 同一句口诀
+ *    要挂 48 秒才换 —— 用户跟着练一句口诀 8 秒就够了，剩下 40 秒是死时间；
+ *    而 Android 那边 8 秒已经换下一句，两端体验不一致，截图对比也解释不清。
+ *    所以**下标用 [SchedulerConfig.GUIDE_INTERVAL_MS]，池子窗口仍用
+ *    [PromptEngine.FALLBACK_ROTATE_MS]**，各用各的常量，绝不互相顶替。
+ * 4. **相位要稳**：同一个 8 秒步内多次调用必须返回**同一条**。
  *    取景浮层每秒重算一次，若每 tick 换一句，用户看到的是文字在抖 —— 那比没有提示更糟。
- *    所以索引按 `nowMs / FALLBACK_ROTATE_MS`（窗口序号）取，而不是按 `nowMs` 本身取。
+ *    所以索引按 `nowMs / GUIDE_INTERVAL_MS`（步序号）取，而不是按 `nowMs` 本身取。
  *
  * ## 纯函数
  *
@@ -41,14 +52,18 @@ object TechniqueTipFallback {
      * 取这一拍该显示的技法 id。
      *
      * 命中规则（全部是确定性的，没有随机、没有哈希序）：
-     * 1. `pool = PromptEngine.fallbackPool(scene, nowMs)` —— 与 Android R10 同一个池子；
+     * 1. `pool = PromptEngine.fallbackPool(scene, nowMs)` —— 与 Android R10 同一个池子
+     *    （内部按 [PromptEngine.FALLBACK_ROTATE_MS] = 48 秒滑窗）；
      * 2. 剔掉精选话术（[PromptEngine.isCuratedFallbackText]），只留技法库条目；
-     * 3. 下标 = `(nowMs / FALLBACK_ROTATE_MS) mod pool.size` —— 窗口序号对池长取模。
+     * 3. 下标 = `(nowMs / GUIDE_INTERVAL_MS) mod pool.size` —— **步序号**对池长取模，
+     *    步长 8 秒，与 Android R10 同拍。
      *
      * 第 3 步的两个性质正是这个函数存在的理由：
-     * - **同一窗口内恒定**：`nowMs / FALLBACK_ROTATE_MS` 在窗口内是常数，100 次调用同一个 id；
-     * - **跨窗口必换**：窗口序号 +1，池子本身也整体滑一格（[PromptEngine.FALLBACK_ROTATE_MS]
-     *   与池子的滑动周期是同一个常量），下标与池子同时前进，相邻两窗不会撞在同一条。
+     * - **同一步内恒定**：`nowMs / GUIDE_INTERVAL_MS` 在 8 秒步内是常数，100 次调用同一个 id；
+     * - **跨步必换**：步序号 +1 ⇒ 下标 +1 ⇒ 换到下一条（池子 ≥ 2 条时必然不同）。
+     *
+     * 注意这里与 Android R10 的**唯一**差别是第 2 步的过滤（理由见类注释第 2 条）；
+     * 池子、步长、取模方式三者与 R10 逐字一致，谁改了另一边必须跟着改。
      *
      * @param scene 当前场景（与 Android 同源的 [SceneType]，见 `SceneClassifier`）
      * @param nowMs 当前时刻（毫秒，单调时钟即可；负数也安全，[Long.mod] 是 floorMod）
@@ -60,9 +75,11 @@ object TechniqueTipFallback {
             .filterNot { PromptEngine.isCuratedFallbackText(it) }
         if (pool.isEmpty()) return null
 
-        val windowIndex = nowMs / PromptEngine.FALLBACK_ROTATE_MS
+        // 步长用 GUIDE_INTERVAL_MS（8 秒），不是 FALLBACK_ROTATE_MS（48 秒）：
+        // 前者是 Android R10 的轮播节拍，后者只是池子滑窗周期（见类注释第 3 条）。
+        val stepIndex = nowMs / SchedulerConfig.GUIDE_INTERVAL_MS
         // Long.mod 是 floorMod：nowMs 为负时下标仍然落在 0 until size，不会抛越界。
-        return pool[windowIndex.mod(pool.size.toLong()).toInt()]
+        return pool[stepIndex.mod(pool.size.toLong()).toInt()]
     }
 
     /**

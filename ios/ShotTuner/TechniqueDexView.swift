@@ -3,7 +3,7 @@
 // ios/ShotTuner/TechniqueDexView.swift —— 技法图鉴（iOS 侧）。
 //
 // ★ 为什么这个页面能「今晚」就上线：
-//   83 条拍照技巧**早已在 commonMain**（PhotographyBook.all），Android 的技法图鉴
+//   98 条拍照技巧**早已在 commonMain**（PhotographyBook.all），Android 的技法图鉴
 //   一直读的是它。iOS 侧缺的从来不是内容，只是一个能显示它的界面 +
 //   一条把 List<Technique> 拍平成标量的跨语言门面（TechniqueDexBridge）。
 //   ⇒ 本文件只做渲染，不写任何业务逻辑，也不复制任何技巧文案。
@@ -14,17 +14,20 @@
 // ★ 口径铁律：只说「参考分」，不说「正确/错误」「专业评测」；参数用「照拨」「建议值」。
 //   页面上的文案全部来自技巧库本身，不改内容、不加评价。
 //
-// ★ 解锁进度（G3）：顶部「已解锁 N / 83 + 进度条」+ 列表里已解锁条目的绿色「已解锁」标记，
+// ★ 解锁进度（G3）：顶部「已解锁 N / 98 + 进度条」+ 列表里已解锁条目的绿色「已解锁」标记，
 //   与 Android 的 `MainActivity.renderDexProgress` / `skillCard` 对齐。
 //   数字全部来自 `DexUnlockStore`（它再问 `TechniqueDexBridge`），
 //   **判定在 common 的 `shouldUnlock`**，本文件一行判断都不写 ——
-//   连「N / 83」里的 83 也是 `TechniqueDexBridge.count()` 给的，不写死。
+//   连「N / 98」里的 98 也是 `TechniqueDexBridge.count()` 给的，不写死。
+//   ★ 注意 **98 条 ≠ 都能解锁**：解锁受「四个维度里某一维达标 + 每天最多一条」约束，
+//     跟着练能点亮的只是其中一部分，其余是纯参考内容。页脚文案必须说清这一点
+//     （见 `body` 里 overlay 的那句），否则用户会把「共 98 条」读成「98 条都能解锁」。
 //
 // ★ 关于空状态（一条都没解锁时）：
-//   仍然显示「已解锁 0 / 83」+ 一条空的进度条，下面多一行灰字说明解锁条件。
+//   仍然显示「已解锁 0 / 98」+ 一条空的进度条，下面多一行灰字说明解锁条件。
 //   ★ 为什么不把整块进度藏掉（像成长卡的 `hasGrowth == false` 那样）：
 //     成长卡藏起来是因为「没有可比的两张」时它给不出任何信息；
-//     而「0 / 83」本身就是信息 —— 它告诉用户这是一本**还没开始的册子**，
+//     而「0 / 98」本身就是信息 —— 它告诉用户这是一本**还没开始的册子**，
 //     并且顺带解释了怎么开始。藏起来会让用户以为这个页面没有进度这回事，
 //     等他拍到第一条解锁时，界面会突然多出一整块东西。
 
@@ -52,7 +55,7 @@ private struct TechniqueRow: Identifiable {
     var id: String { dexId }
 }
 
-/// 技法图鉴：与 Android 侧同源的 83 条拍照技巧。
+/// 技法图鉴：与 Android 侧同源的 98 条拍照技巧。
 ///
 /// ★ 为什么整个 struct 标 `@MainActor`（理由与 `GrowthView` / `ContentView` 顶部一致）：
 ///   `DexUnlockStore` 是 `@MainActor` 类，而本文件的 `progressHeader` / `progressBar` /
@@ -121,9 +124,18 @@ struct TechniqueDexView: View {
             .navigationTitle("技法图鉴")
             .navigationBarTitleDisplayMode(.inline)
             .overlay(alignment: .bottom) {
-                Text("共 \(rows.count) 条 · 与 Android 版同源，照片不上传")
+                // ★ 口径：「共 N 条」不等于「N 条都能解锁」——解锁受「一维达标 + 每天最多一条」
+                //   约束，跟着练只能点亮其中**一部分**，其余是纯参考内容。
+                //   不写清这一点，用户会把 98 条读成 98 个能刷的成就，然后去找「怎么解锁第 3 条」。
+                //   数字本身仍是 `rows.count` 动态的（见 init 里的 `TechniqueDexBridge.count()`），
+                //   这里只改说明文字，不改任何逻辑。
+                Text("共 \(rows.count) 条 · 跟着练可点亮部分条目 · 与 Android 版同源，照片不上传")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    // 加了「可点亮部分条目」之后这句变长了：真机窄屏 / 大号字下允许折两行后居中，
+                    // 免得文字被截断成「…照片不…」把隐私那句吃掉。
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
                     .padding(.bottom, 6)
             }
         }
@@ -131,7 +143,7 @@ struct TechniqueDexView: View {
 
     // MARK: - 顶部进度
 
-    /// 「已解锁 N / 83」+ 进度条（+ 空状态说明）。
+    /// 「已解锁 N / 98」+ 进度条（+ 空状态说明）。
     ///
     /// 与 Android 的 `renderDexProgress` 同一件事：一行数字 + 一条进度条。
     private var progressHeader: some View {
@@ -141,7 +153,7 @@ struct TechniqueDexView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 // ★ 分母用 `dexStore.total`（= `TechniqueDexBridge.count()`），
-                //   不写死 83：知识库哪天加到 90 条，这里会自动跟上。
+                //   不写死 98：知识库哪天加到 110 条，这里会自动跟上。
                 Text("\(dexStore.unlockedCount) / \(dexStore.total)")
                     .font(.headline.weight(.semibold))
                     .foregroundStyle(Palette.accent)
