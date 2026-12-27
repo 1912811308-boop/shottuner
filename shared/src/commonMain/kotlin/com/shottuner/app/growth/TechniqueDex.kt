@@ -26,13 +26,23 @@ import com.shottuner.app.knowledge.TechniqueBookV15
  *
  * ## 解锁的上限（重要，产品侧必须知道）
  * 解锁要同时满足「照做」与「达标」两个条件（见 [shouldUnlock]），而"照做"依赖
- * G1 的 `MissionEngine` 派发任务 —— 目前 `ScoreBoard` 只产得出 7 个 tipId：
- * `landscape_horizon_level` / `basic_protect_highlights` / `light_white_add_black_minus` /
- * `portrait_backlit_face_first` / `portrait_eyes_thirds` / `portrait_headroom` /
- * `move_elbow_tucked`。
- * 也就是说**当前可解锁的只有 7 条**，首页写「已解锁 12 / 98」在今天的工程上是走不到的。
- * 图鉴入口想做到 12，得先让 G1 的 tip 词表扩到 12 条以上 —— 这是数据层说不了的，
- * 但把它写在这里，免得有人对着 98 干瞪眼。
+ * G1 的 `MissionEngine` 派发任务 —— 任务的 id 全部来自 `ScoreBoard` 的建议。
+ *
+ * 1.3.5 及以前 `ScoreBoard` 只产得出 **7 个** tipId（`landscape_horizon_level` /
+ * `basic_protect_highlights` / `light_white_add_black_minus` / `portrait_backlit_face_first` /
+ * `portrait_eyes_thirds` / `portrait_headroom` / `move_elbow_tucked`），
+ * 于是 98 条图鉴只有 7 条碰得到解锁线，首页写「已解锁 12 / 98」在工程上是走不到的。
+ * 自 1.3.6 起 `ScoreBoard` 按场景把词表扩到 **20 条**（唯一事实来源是
+ * `ScoreBoard.MISSION_TIP_IDS`，规模与可追溯性由 `ScoreBoardTest` 守着）。
+ * 图鉴入口想做到 12 已经走得通了。
+ *
+ * 但词表只是**第一道**天花板，还有两处仍会卡住可解锁数量：
+ * - `TaskPicker.ELIGIBLE` 只放行 3 个 tipId 派成任务卡（水平 / 三分 / 头顶留白），
+ *   其余 17 条只会出现在复盘建议里、派不成"照做"任务；
+ * - `DIMENSION_OF` 里 64 条有维度归属的条目另有"维度通道"解锁
+ *   （`DexStore.tryUnlockByDimension`），按「这一维度拍好了」逐条解锁，
+ *   这条通道不受词表大小限制。
+ * 所以「能解锁几条」= 词表 ∩ 白名单 的 tipId 通道 + 维度通道，别对着 98 干瞪眼。
  */
 object TechniqueDex {
 
@@ -231,7 +241,9 @@ object TechniqueDex {
         // 这 15 条发生在按下快门之前（擦盘子边、别喊三二一、手肘弯出角……），
         // 四维评分里没有任何一维能看见它们。给它们绑维度，等于承诺一条
         // 「照做就能解锁」却永远亮不起来的路。
-        // 结果：图鉴分母 83 → 98，可解锁条目仍然是上面那 7 条。
+        // 结果：图鉴分母 83 → 98；可解锁的那批仍然是 DIMENSION_OF 里有归属的 64 条，
+        // 词表扩大只是让「tipId 通道」从 7 条涨到 20 条（见 `ScoreBoard.MISSION_TIP_IDS`），
+        // 这 15 条依旧一条都不绑维度。
         // 不登记的后果是 `unmappedIds()` 非空，`DexStoreTest` 会红 —— 所以这里必须逐条列。
         "portrait_elbow_angle" to null,
         "portrait_look_off_lens" to null,

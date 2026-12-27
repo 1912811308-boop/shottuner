@@ -154,7 +154,8 @@ class DexStoreTest {
      *
      * 它们都发生在按下快门之前（擦盘子边、别喊三二一、手肘弯出角……），四维评分里
      * 没有任何一维看得见。给它们绑维度，等于承诺一条「照做就能解锁」却永远亮不起来的路。
-     * 所以图鉴分母从 83 涨到 98，可解锁条目仍然是那 7 条。
+     * 所以图鉴分母从 83 涨到 98，可解锁的池子仍是 `DIMENSION_OF` 里有归属的 64 条
+     * （1.3.6 起 tipId 词表从 7 条扩到 20 条，但这 15 条依旧一条都不绑维度）。
      *
      * 这条断言的作用是：将来有人想给其中一条补维度时，会先看到这段理由。
      */
@@ -185,17 +186,53 @@ class DexStoreTest {
         }
     }
 
+    /**
+     * `ScoreBoard` 能产出的**每一条** tipId 都必须在图鉴里、且绑了维度。
+     *
+     * 这里是「图鉴能解锁几条」的第一道天花板：解锁要「照做 + 达标」，"照做"靠任务派发，
+     * 任务 id 全部来自 `ScoreBoard` 的建议 —— 词表里有几条，tipId 通道最多就解锁几条。
+     * 1.3.5 及以前词表只有 7 条（下面 `legacySeven`），98 条图鉴只有 7 条碰得到解锁线；
+     * 1.3.6 起扩到 20 条（唯一事实来源：`ScoreBoard.MISSION_TIP_IDS`）。
+     *
+     * 断言三件事：① 规模 ≥ 15；② 每条都在图鉴里且 `dimension != null`
+     * （否则"照做"拿到了 id 也解锁不了，白扩）；③ 老的 7 条仍在词表里、维度没被改过。
+     */
     @Test
-    fun byDimension_matchesTheSevenMissionTips() {
-        // 这 7 条是当前 MissionEngine 唯一能派发出去的 tipId，
-        // 也是当前唯一可能解锁的条目。它们归哪一维，直接决定解锁判定用哪个满分
-        assertEntry("landscape_horizon_level", ScoreDimension.LEVEL)
-        assertEntry("basic_protect_highlights", ScoreDimension.EXPOSURE)
-        assertEntry("light_white_add_black_minus", ScoreDimension.EXPOSURE)
-        assertEntry("portrait_backlit_face_first", ScoreDimension.EXPOSURE)
-        assertEntry("portrait_eyes_thirds", ScoreDimension.COMPOSITION)
-        assertEntry("portrait_headroom", ScoreDimension.COMPOSITION)
-        assertEntry("move_elbow_tucked", ScoreDimension.CLARITY)
+    fun byDimension_coversAllMissionTips() {
+        val vocabulary = ScoreBoard.MISSION_TIP_IDS
+        assertTrue(
+            "词表必须 ≥ 15 条（7 条封顶是 1.3.5 的老问题），实际 ${vocabulary.size}",
+            vocabulary.size >= 15
+        )
+        assertEquals("词表不许有重复 tipId", vocabulary.size, vocabulary.toSet().size)
+
+        for (id in vocabulary) {
+            val entry = TechniqueDex.byId(id)
+            assertNotNull("$id 必须在图鉴里（否则 shouldUnlock 直接 return false）", entry)
+            assertNotNull(
+                "$id 必须绑了维度，否则「照做」拿到了 id 也永远解锁不了",
+                entry!!.dimension
+            )
+            assertTrue(
+                "$id 必须出现在 byDimension(${entry.dimension}) 里",
+                TechniqueDex.byDimension(entry.dimension!!).any { it.id == id }
+            )
+        }
+
+        // 老 7 条：仍在词表里，归哪一维不改（解锁判定用该维满分，改了等于换达标线）
+        val legacySeven = mapOf(
+            "landscape_horizon_level" to ScoreDimension.LEVEL,
+            "basic_protect_highlights" to ScoreDimension.EXPOSURE,
+            "light_white_add_black_minus" to ScoreDimension.EXPOSURE,
+            "portrait_backlit_face_first" to ScoreDimension.EXPOSURE,
+            "portrait_eyes_thirds" to ScoreDimension.COMPOSITION,
+            "portrait_headroom" to ScoreDimension.COMPOSITION,
+            "move_elbow_tucked" to ScoreDimension.CLARITY
+        )
+        for ((id, dimension) in legacySeven) {
+            assertTrue("老 tipId $id 不许从词表里删掉", vocabulary.contains(id))
+            assertEntry(id, dimension)
+        }
     }
 
     @Test
