@@ -127,8 +127,8 @@ object FeatureAdvisor {
         // 6. 弱光下用长焦 → 用数据劝退
         //
         // ★ 前置不吃这条：前置只有一颗镜头，压根没有长焦，
-        //   `profile.lenses` 里那颗「56mm」是后摄的 —— 用户正用前置取景时
-        //   劝他「别切 56mm 长焦」是在说另一台手机的事（与 `LensSignals` 里
+        //   `profile.lenses` 里那几颗长焦全是后摄的 —— 用户正用前置取景时
+        //   劝他「别切 XXmm 长焦」是在说另一台手机的事（与 `LensSignals` 里
         //   「前置没有长焦」的口径一致）。
         if (!front) {
             val main = profile.main
