@@ -132,6 +132,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private var engine: CameraEngine? = null
 
+    /**
+     * 下一次 [startCamera] 新建引擎时用哪一侧镜头。**默认后置**。
+     *
+     * 只有 [retryCamera] 会把它置 true（旧引擎正在用前置时），[startCamera] 消费后立刻清回
+     * false —— 也就是说「首次启动 / 重新授权后建引擎」这条路径读到的永远是 false，
+     * 不会因为这里残留一次 true 就莫名把冷启动开成前置。
+     */
+    private var frontOnNextStart: Boolean = false
+
     /** 设备档案：品牌、机型、镜头、能力。全部运行时探测，与机型无关 */
     private var profile: DeviceProfile = DeviceProfile.unknown()
     private var caps: CameraCaps = CameraCaps.UNKNOWN
@@ -1217,6 +1226,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startCamera() {
+        // 上一次是前置就接着用前置（只有 retryCamera 会置位，见 frontOnNextStart）。
+        // 必须在构造引擎前读走：CameraEngine 的 selector 在 bind 里算，构造后 start()
+        // 就会 bind，晚一步设就出现"标记前置、画面后摄"。消费即清零，不留残留。
+        val startOnFront = frontOnNextStart
+        frontOnNextStart = false
         val eng = CameraEngine(
             activity = this,
             previewView = binding.previewView,
@@ -1230,7 +1244,8 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             // 相机起不来时给一条可见的错误条。回调可能在主线程也可能不在，统一 post 一次。
-            onError = { failure -> runOnUiThread { showCameraError(failure) } }
+            onError = { failure -> runOnUiThread { showCameraError(failure) } },
+            startOnFront = startOnFront
         )
         engine = eng
         // 新引擎的 `manual` 一定是 null（回到自动曝光），但 `autoMode` 是**用户的意图**、
@@ -1442,11 +1457,19 @@ class MainActivity : AppCompatActivity() {
      *
      * 不 `engine.stop()` 直接 new 的话，同一个 ProcessCameraProvider 上会留下
      * 上一次绑定失败的 UseCase，第二次大概率继续失败。
+     *
+     * **镜头朝向必须跟着保住**：新引擎的 `isFront` 是构造期的默认值（后置），
+     * 不显式接续的话，用户在前置上点「重试」→ 回来变后摄，界面一句提示都没有 ——
+     * 静默改掉用户的状态，比报错更难查。所以先读旧引擎的朝向，放进
+     * [frontOnNextStart]，由 [startCamera] 在新建引擎时喂给构造参数
+     * （`start()` 一调用就 bind，selector 在那时算，晚设就错位）。
      */
     private fun retryCamera() {
         binding.llCameraError.visibility = LinearLayout.GONE
         val old = engine
+        val wasFront = old?.isFront == true
         engine = null
+        frontOnNextStart = wasFront
         try {
             old?.stop()
         } catch (e: Throwable) {
@@ -1782,7 +1805,10 @@ class MainActivity : AppCompatActivity() {
     private fun renderDexProgress() {
         val unlocked = DexStore.unlockedCount(this)
         val total = DexStore.total()
-        binding.tvDexProgress.text = "已解锁 $unlocked / $total"
+        // 分母是技法库全量（98），但**只有一部分**条目能靠练习点亮，其余是只读的参考卡。
+        // 只写「已解锁 N / 98」会让人以为 98 条都能解锁、进度却永远到不了底 ——
+        // 所以在同一行补半句口径说明（11sp、整行可换行，宽度放得下）。
+        binding.tvDexProgress.text = "已解锁 $unlocked / $total · 跟着练可点亮部分条目"
         binding.pbDex.max = total
         binding.pbDex.progress = unlocked
     }
@@ -2057,8 +2083,11 @@ class MainActivity : AppCompatActivity() {
         if (locked && lockedRec == null) {
             lockedRec = rec
         }
-        val display = if (locked && lockedRec != null) lockedRec!! else rec
         lastRecommendation = rec
+        // 面板上「显示的这组参数」只有一处判定（[currentDisplayRec]）。
+        // 这里和 `toggleMode()` 的「本机写入」必须同源，否则锁定态下会出现
+        // 「界面显示 lockedRec、写进相机的是刚算出的 rec」——同一屏两套数。
+        val display = currentDisplayRec() ?: rec
 
         // ★ 亮度那行：先给判断与动作，数字退到括号里。
         //   参数建议已经算出来了（`rec.evDelta`），所以这里能和它同源 ——
@@ -3410,6 +3439,20 @@ class MainActivity : AppCompatActivity() {
         eng.applyManual(ManualParams(rec.iso, rec.shutterNs))
     }
 
+    /**
+     * 面板当前**显示**的那一组参数。
+     *
+     * 锁定（[locked]）后显示的是锁住的那一帧（[lockedRec]），没锁才是逐帧刷新的
+     * [lastRecommendation]。这个判定必须只有一处 —— 之前 `onFrame` 里是 `display`、
+     * `toggleMode()` 里各自又写一遍 `lastRecommendation`，锁定态下两处就分了岔：
+     * 界面显示锁住的那组，本机写入用的是刚算出来的另一组。
+     *
+     * @return 还没有任何推荐（首帧之前）时为 null
+     */
+    private fun currentDisplayRec(): Recommendation? {
+        return if (locked && lockedRec != null) lockedRec else lastRecommendation
+    }
+
     private fun toggleMode() {
         if (!caps.supportsManualSensor) {
             Toast.makeText(this, "该设备不支持手动曝光写入，只能查看推荐值", Toast.LENGTH_SHORT).show()
@@ -3421,7 +3464,9 @@ class MainActivity : AppCompatActivity() {
             appliedIso = 0
             appliedShutterNs = 0L
         } else {
-            val rec = lastRecommendation
+            // 取「面板显示的那组」（锁定态 = lockedRec），不是 lastRecommendation ——
+            // 否则用户看到的是 A，写进相机的是 B。
+            val rec = currentDisplayRec()
             if (rec != null) {
                 appliedIso = rec.iso
                 appliedShutterNs = rec.shutterNs

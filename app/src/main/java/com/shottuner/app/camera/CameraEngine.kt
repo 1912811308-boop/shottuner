@@ -71,7 +71,20 @@ class CameraEngine(
      * 传的是**分类后的原因**而不是 Throwable：调用方需要的是"要不要提示用户
      * 去关掉别的 App"，不是异常栈。异常本身已经进了 Diag。
      */
-    private val onError: ((Failure) -> Unit)? = null
+    private val onError: ((Failure) -> Unit)? = null,
+    /**
+     * 首次 bind 用哪一侧镜头。**默认后置**。
+     *
+     * 存在的唯一理由是「重建引擎时要接续上次的朝向」：相机出错点「重试」
+     * （`MainActivity.retryCamera()`）会扔掉旧引擎再新建一个，若新引擎一律从后摄起，
+     * 用户明明在前置上点的重试，回来却变成后摄、界面还一句提示都没有 —— 那是静默改状态。
+     *
+     * 为什么做成**构造参数**而不是可写字段或者一个 `setFront()`：
+     * [isFront] 的不变量是「改标记」与「重新 bind」是同一件事（见其注释）。
+     * 构造期一次性设定，正好落在 `start()` / [bind] 之前，既没有"标记已改、画面未变"
+     * 的中间态，也不会让外部拿到一个能随时改朝向的后门。
+     */
+    private val startOnFront: Boolean = false
 ) {
 
     /** 相机初始化失败的原因。区分它是因为两者的行动建议完全不同 */
@@ -94,8 +107,12 @@ class CameraEngine(
      * 外部只读：改它必须走 [toggleCamera]，因为「改标记」和「重新 bind」是同一件事。
      * 分两步做的话，中间那一瞬会出现「标记已是前置、画面上还是后摄」的错位，
      * 而 `PromptScheduler` 的推送池、`MainActivity` 的镜头档案都按这个标记取值。
+     *
+     * 初值来自构造参数 [startOnFront]：那也是一次「标记与 bind 同时发生」——
+     * 标记在构造期设定，紧接着 `start()` 才 bind。唯一允许改它的运行期入口仍只有
+     * [toggleCamera]。
      */
-    var isFront: Boolean = false
+    var isFront: Boolean = startOnFront
         private set
 
     /** 上一次记过日志的镜头朝向。null = 还没记过，用来把「镜头档案」日志压到每次切换一条。 */

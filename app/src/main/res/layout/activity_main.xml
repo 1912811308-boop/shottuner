@@ -1463,7 +1463,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="已解锁 0 / 98"
+                    android:text="已解锁 0 / 98 · 跟着练可点亮部分条目"
                     android:textColor="@color/st_text_dim"
                     android:textSize="11sp" />
 

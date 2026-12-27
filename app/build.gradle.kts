@@ -33,7 +33,9 @@ android {
         versionCode = 44
         versionName = "1.3.5"
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            // 只留 64 位：32 位老机型不再支持；MIUI 14 Pro 等现代机都是 arm64。
+            // 同时省掉一整套 32 位 .so（APK 38.5MB → ~27MB）。
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
