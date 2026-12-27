@@ -343,7 +343,7 @@ object FeatureAdvisor {
     }
 
     /**
-     * 从**档案**判这份设备描述的是不是前置镜头（守据只有一条：`profile.main?.isBack == false`）。
+     * 从**档案**判这份设备描述的是不是前置镜头（判据只有一条：`profile.main?.isBack == false`）。
      *
      * 为什么只看档案不够，所以外面还有一个显式 `isFront` 参数（[advise] / [capabilitySheet]）：
      * - **iOS**：`CameraSession.currentDeviceProfile()` 的 `main` 就是当前传感器
